@@ -99,8 +99,7 @@ mounted at `/mnt/media` and bind-mounted at `/modulab`), not on the OS drive.
 FUTO Notes (**https://futo-notes.&lt;domain&gt;**) and OpenCloud
 (**https://files.&lt;domain&gt;**, the only way to reach it) are published
 through a Cloudflare Tunnel (see [Cloudflare Tunnel](#cloudflare-tunnel)).
-Jellyfin, n8n, Portainer and the dashboard are LAN-only; reach them from
-your own devices when away through [Tailscale](#tailscale).
+Jellyfin, n8n, Portainer and the dashboard are LAN-only.
 
 **FUTO Notes** is a sync server for the end-to-end encrypted
 [FUTO Notes](https://notes.futo.org) apps; the server only stores encrypted
@@ -407,7 +406,6 @@ stacks/
   dashboard/            Homepage start page; config/ holds the tiles and widgets,
                         power/ the agent behind the Shut down / Restart buttons
   cloudflared/          Cloudflare Tunnel; config.template.yml maps public hostnames
-  tailscale/            Tailscale node: private remote access to the LAN-only apps
 .githooks/              refuse commits containing private values (domain, tunnel ID, LAN IP)
 printing/
   homelab-printers      sets up and shares USB printers (installed to /usr/local/sbin)
@@ -486,47 +484,6 @@ don't enable public sign-up. For more protection, put a
 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/)
 policy in front of the hostname. The Immich mobile app then needs custom
 headers with an Access service token.
-
-## Tailscale
-
-`stacks/tailscale` joins this machine to your [Tailscale](https://tailscale.com/)
-network (tailnet), so your own phones and laptops reach the LAN-only apps
-(Jellyfin, n8n, Portainer, the dashboard) from anywhere, as if they were at
-home. Nothing is published to the internet and no router ports are opened,
-so it works behind an ISP-managed router. Unlike the Cloudflare Tunnel, it's
-fine for streaming Jellyfin.
-
-**Setup (once per machine):**
-1. `./homelab up tailscale`, then `./homelab logs tailscale` and open the
-   *To authenticate, visit* URL to add the machine to your tailnet. Or, to
-   skip the browser, put an auth key in `TS_AUTHKEY` in
-   `stacks/tailscale/.env` before the first start.
-2. In the [admin console](https://login.tailscale.com/admin/machines), open
-   the machine's menu:
-   * *Edit route settings* → approve the `<host>/32` subnet route.
-   * *Disable key expiry*, or it has to log in again every 180 days.
-3. Install Tailscale on your devices and log in with the same account.
-
-**Use:** with Tailscale on, the usual LAN addresses work everywhere:
-`http://<host>:10001` for Jellyfin, `http://<host>:10004` for the dashboard,
-and so on, including the dashboard's links and power buttons. The machine's
-Tailscale name works too (`http://<hostname>:10001`, with MagicDNS on).
-Linux devices need `tailscale up --accept-routes` to use the route; phones,
-Windows and macOS accept it by default.
-
-* **How:** the container runs rootless in userspace-networking mode (no
-  root, no `/dev/net/tun`) on host networking, and advertises only this
-  machine's LAN address as a `/32` subnet route, not the whole LAN, so phones
-  at home still talk to other LAN devices (TVs, printers) directly. The
-  `pre-up` hook detects the address on each deploy. If it changes, run
-  `./homelab up tailscale` and approve the new route. A DHCP reservation on
-  the router avoids this. This machine can't open connections to other
-  tailnet devices (userspace mode); it only answers them.
-* **Who can connect:** only devices logged in to your tailnet. To give family
-  access, invite them in the admin console, or [share](https://tailscale.com/kb/1084/sharing)
-  just this machine. The apps' own logins still apply.
-* **Data:** `~/homelab-data/tailscale` holds the node's identity. Losing it
-  only means logging in again (and removing the old machine in the console).
 
 ## Hardware acceleration
 
