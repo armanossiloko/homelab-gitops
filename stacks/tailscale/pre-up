@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Writes TAILSCALE_ROUTES (<LAN address>/32) into .env on every run: the subnet
+# route Tailscale advertises, so other tailnet devices reach this machine at its
+# LAN address. Only this one address, not the whole LAN, so phones at home keep
+# talking to other LAN devices directly. If the LAN address changes, run
+# `./homelab up tailscale` and approve the new route in the admin console.
+set -euo pipefail
+
+ip=${HOMELAB_HOST:-}
+# HOMELAB_HOST may be a hostname; the route needs an IPv4 address.
+if [[ ! $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+fi
+[[ -n $ip ]] || { echo "could not detect this machine's LAN address; set HOMELAB_HOST in .homelab.env" >&2; exit 1; }
+
+route="$ip/32"
+if grep -q '^TAILSCALE_ROUTES=' .env 2>/dev/null; then
+  sed -i "s|^TAILSCALE_ROUTES=.*|TAILSCALE_ROUTES=$route|" .env
+else
+  printf 'TAILSCALE_ROUTES=%s\n' "$route" >>.env
+fi
+echo "advertising $route"

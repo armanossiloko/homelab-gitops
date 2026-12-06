@@ -1,0 +1,39 @@
+# Tailscale: reach the LAN-only apps (Jellyfin, n8n, Portainer, the
+# dashboard...) from your own devices when away from home, over a private
+# WireGuard network. No router ports are opened and nothing is public.
+# https://tailscale.com/kb/1282/docker
+#
+# Runs rootless in userspace-networking mode (no /dev/net/tun, no root), on
+# host networking so it can reach every published port. It advertises this
+# machine's LAN address as a /32 subnet route (written to .env by the pre-up
+# hook), so the dashboard links and app URLs that use the LAN address work
+# unchanged through Tailscale. See "Tailscale" in README.md.
+name: tailscale
+
+services:
+  tailscale:
+    container_name: tailscale
+    image: ghcr.io/tailscale/tailscale:latest
+    restart: always
+    network_mode: host
+    environment:
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      # The CLI's default path, so `podman exec tailscale tailscale status`
+      # works without --socket.
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      # Log in once and keep the identity in TS_STATE_DIR. Without an auth key
+      # the first start prints a login URL (./homelab logs tailscale).
+      TS_AUTH_ONCE: "true"
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_ROUTES: ${TAILSCALE_ROUTES:?run ./homelab up tailscale (the pre-up hook sets it)}
+      # Keep the host's own DNS settings.
+      TS_ACCEPT_DNS: "false"
+    healthcheck:
+      # Fails while logged out, so the dashboard tile shows it needs a login.
+      test: ["CMD", "tailscale", "status", "--peers=false"]
+      interval: 5m
+      start_period: 30s
+    volumes:
+      # Node identity and keys. Losing it only means logging in again.
+      - ${TAILSCALE_DATA}:/var/lib/tailscale
