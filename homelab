@@ -162,12 +162,13 @@ ensure_env() {
 stack_up() {
   local s=$1 mode=${2:-} up_args=(-d --remove-orphans)
   ensure_env "$s" || return 1
+  # Before the pull: compose refuses to run while a value pre-up writes is missing.
+  run_hook "$s" pre-up || return 1
   if [[ $mode == --pull || $mode == --sync ]]; then
     log "$s: pulling images"
     compose "$s" pull --quiet || return 1
   fi
   [[ $mode == --sync ]] && up_args+=(--force-recreate)
-  run_hook "$s" pre-up || return 1
   log "$s: up"
   compose "$s" up "${up_args[@]}" || return 1
   run_hook "$s" post-up || true
