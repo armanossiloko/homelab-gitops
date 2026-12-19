@@ -51,6 +51,22 @@
         container: n8n
         siteMonitor: http://localhost:10006/healthz/readiness
 
+    - Uptime Kuma:
+        icon: uptime-kuma.svg
+        href: http://{{HOMEPAGE_VAR_HOST}}:10009
+        description: Checks everything and sends alerts
+        server: podman
+        container: uptime-kuma
+        siteMonitor: http://localhost:10009/api/entry-page
+
+    - ntfy:
+        icon: ntfy.svg
+        href: https://ntfy.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Alerts on your phone · ntfy.{{HOMEPAGE_VAR_DOMAIN}}
+        server: podman
+        container: ntfy
+        siteMonitor: http://localhost:10008/v1/health
+
     - Portainer:
         icon: portainer.svg
         href: https://{{HOMEPAGE_VAR_HOST}}:10000

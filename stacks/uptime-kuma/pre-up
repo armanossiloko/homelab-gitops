@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Writes ROUTER_HOST (the default gateway) into .env on every run, for the
+# router check and the PC watcher.
+set -euo pipefail
+
+router=$(ip -4 route show default | awk '{print $3; exit}')
+[[ -n $router ]] || { echo "could not detect the router's address" >&2; exit 1; }
+if grep -q '^ROUTER_HOST=' .env 2>/dev/null; then
+  sed -i "s|^ROUTER_HOST=.*|ROUTER_HOST=$router|" .env
+else
+  printf 'ROUTER_HOST=%s\n' "$router" >>.env
+fi

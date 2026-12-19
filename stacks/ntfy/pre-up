@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Writes NTFY_BASE_URL (https://ntfy.<HOMELAB_DOMAIN>) into .env on every run.
+# Its hostname must match the rule in stacks/cloudflared/config.template.yml.
+set -euo pipefail
+
+[[ -n ${HOMELAB_DOMAIN:-} ]] || { echo "HOMELAB_DOMAIN is not set; add it to .homelab.env" >&2; exit 1; }
+url="https://ntfy.$HOMELAB_DOMAIN"
+if grep -q '^NTFY_BASE_URL=' .env 2>/dev/null; then
+  sed -i "s|^NTFY_BASE_URL=.*|NTFY_BASE_URL=$url|" .env
+else
+  printf 'NTFY_BASE_URL=%s\n' "$url" >>.env
+fi

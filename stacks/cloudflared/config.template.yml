@@ -27,6 +27,11 @@ ingress:
   - hostname: files.{{DOMAIN}}
     service: http://localhost:10007
 
+  # No Cloudflare Access here: the ntfy app can't complete a login page. ntfy
+  # has its own logins and refuses everyone else.
+  - hostname: ntfy.{{DOMAIN}}
+    service: http://localhost:10008
+
   # {{LOCAL_RULES}}
 
   # Anything else that reaches the tunnel gets a 404.

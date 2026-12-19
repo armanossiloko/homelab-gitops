@@ -579,6 +579,8 @@ print_urls() {
   [[ -f $STACKS_DIR/futo-notes/compose.yml ]] && echo "  FUTO Notes http://$host:10003   (sync password: ./homelab secret futo-notes)"
   [[ -f $STACKS_DIR/opencloud/compose.yml ]] && echo "  OpenCloud  https://files.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}  (user: admin, password: ./homelab secret opencloud)"
   [[ -f $STACKS_DIR/n8n/compose.yml ]]       && echo "  n8n        http://$host:10006   (modulab@modulab.lan / Modulab1)"
+  [[ -f $STACKS_DIR/ntfy/compose.yml ]]      && echo "  ntfy       https://ntfy.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}   (user: modulab, password: ./homelab secret ntfy)"
+  [[ -f $STACKS_DIR/uptime-kuma/compose.yml ]] && echo "  Uptime Kuma http://$host:10009  (user: modulab, password: ./homelab secret uptime-kuma)"
   echo "  Podman Desktop: Containers tab (rootless Podman engine)"
 }
 
@@ -588,7 +590,9 @@ cmd_secret() {
     portainer)  key=PORTAINER_ADMIN_PASSWORD ;;
     futo-notes) key=FUTO_NOTES_PASSWORD ;;
     opencloud)  key=OPENCLOUD_ADMIN_PASSWORD ;;
-    *) die "usage: homelab secret portainer|futo-notes|opencloud" ;;
+    ntfy)       key=NTFY_PASSWORD ;;
+    uptime-kuma) key=UPTIME_KUMA_PASSWORD ;;
+    *) die "usage: homelab secret portainer|futo-notes|opencloud|ntfy|uptime-kuma" ;;
   esac
   grep "^$key=" "$STACKS_DIR/$1/.env" | cut -d= -f2-
 }
@@ -607,7 +611,8 @@ Usage: ./homelab <command> [stack...]
   compose <stack> … run any compose command against a stack
   sync              pull from git and apply changed stacks (what the timer runs)
   autosync on|off   install/remove the systemd sync timer
-  secret <stack>    print a generated password (portainer, futo-notes, opencloud)
+  secret <stack>    print a generated password (portainer, futo-notes,
+                    opencloud, ntfy, uptime-kuma)
   printing          set up network printing (sudo) and list the printers
   urls              print service URLs
 

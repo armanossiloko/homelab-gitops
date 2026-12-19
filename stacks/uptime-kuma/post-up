@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# 1. Creates the login, the ntfy notification and the monitors (provision.js).
+#    Until a login exists anyone who opens Uptime Kuma could claim it, so this
+#    runs on the first start. Anything that already exists is left alone.
+# 2. Installs the PC watcher (pc-watch/pc_watch.py) as the systemd user service
+#    homelab-pc-watch, if PC_WATCH_HOST is set. It runs on the host because it
+#    uses your SSH key.
+set -euo pipefail
+
+STACK_DIR=$(pwd)
+URL=http://localhost:10009
+NTFY_ENV=$STACK_DIR/../ntfy/.env
+[[ -f $NTFY_ENV ]] || { echo "alerts need the ntfy stack; run ./homelab up ntfy uptime-kuma" >&2; exit 1; }
+set -a
+# shellcheck disable=SC1090
+source "$NTFY_ENV"
+set +a
+
+for _ in $(seq 90); do
+  curl -fsS --max-time 5 -o /dev/null "$URL/api/entry-page" 2>/dev/null && break
+  sleep 1
+done
+
+# Values go through the environment so secrets aren't in the process list.
+podman exec -i -e UPTIME_KUMA_PASSWORD -e NTFY_PUBLISHER_PASSWORD -e HOMELAB_DOMAIN -e ROUTER_HOST \
+  -e PC_WATCH_HOST -e PC_WATCH_T3_PORT -e PC_PUSH_TOKEN -e T3_PUSH_TOKEN \
+  uptime-kuma node - <provision.js
+
+UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+UNIT="$UNIT_DIR/homelab-pc-watch.service"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
+if [[ -z ${PC_WATCH_HOST:-} ]]; then
+  if [[ -f $UNIT ]]; then
+    systemctl --user disable -q --now homelab-pc-watch.service
+    rm "$UNIT"
+    systemctl --user daemon-reload
+  fi
+  exit 0
+fi
+mkdir -p "$UNIT_DIR"
+unit=$(cat <<UNIT
+[Unit]
+Description=modulab PC watcher (reports a PC's state to Uptime Kuma)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I $STACK_DIR/pc-watch/pc_watch.py
+EnvironmentFile=$STACK_DIR/.env
+EnvironmentFile=$(readlink -f "$NTFY_ENV")
+StateDirectory=homelab-pc-watch
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+UNIT
+)
+if [[ ! -f $UNIT || $(cat "$UNIT") != "$unit" ]]; then
+  printf '%s\n' "$unit" >"$UNIT"
+  systemctl --user daemon-reload
+fi
+systemctl --user enable -q homelab-pc-watch.service
+systemctl --user restart homelab-pc-watch.service

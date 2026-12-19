@@ -1,0 +1,21 @@
+# Uptime Kuma: checks the apps, the router, the internet connection and a PC,
+# and sends alerts through ntfy. https://github.com/louislam/uptime-kuma/wiki
+# LAN only, like Jellyfin: not published through the Cloudflare tunnel.
+name: uptime-kuma
+
+services:
+  uptime-kuma:
+    container_name: uptime-kuma
+    # slim: without the bundled browser and MariaDB, which aren't used here.
+    image: docker.io/louislam/uptime-kuma:2-slim
+    restart: always
+    # Host networking lets the checks reach every app on its published
+    # localhost port (like the dashboard and cloudflared).
+    network_mode: host
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      UPTIME_KUMA_PORT: "10009" # web UI
+      UPTIME_KUMA_DB_TYPE: sqlite # skips the database question on first start
+    volumes:
+      # SQLite database: login, monitors, history
+      - ${UPTIME_KUMA_DATA}:/app/data

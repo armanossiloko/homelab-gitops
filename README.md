@@ -93,13 +93,16 @@ mounted at `/mnt/media` and bind-mounted at `/modulab`), not on the OS drive.
 | 10005     | Power agent | (no page)                | used by the dashboard's Shut down / Restart buttons     |
 | **10006** | n8n       | http://&lt;host&gt;:10006     | `modulab@modulab.lan` / `Modulab1` (see [n8n](#n8n)) |
 | 10007     | OpenCloud | https://files.&lt;domain&gt; | `admin` / `./homelab secret opencloud` (random per machine; see [OpenCloud](#opencloud)) |
+| 10008     | ntfy      | https://ntfy.&lt;domain&gt; | `modulab` / `./homelab secret ntfy` (random per machine; see [Alerts](#alerts)) |
+| **10009** | Uptime Kuma | http://&lt;host&gt;:10009   | `modulab` / `./homelab secret uptime-kuma` (random per machine) |
 | 631       | Printing  | http://&lt;host&gt;:631/printers/ | none; see [Printing](#printing)                  |
 
 **From the internet:** Immich (**https://immich.&lt;domain&gt;**),
-FUTO Notes (**https://futo-notes.&lt;domain&gt;**) and OpenCloud
-(**https://files.&lt;domain&gt;**, the only way to reach it) are published
+FUTO Notes (**https://futo-notes.&lt;domain&gt;**), OpenCloud
+(**https://files.&lt;domain&gt;**, the only way to reach it) and ntfy
+(**https://ntfy.&lt;domain&gt;**) are published
 through a Cloudflare Tunnel (see [Cloudflare Tunnel](#cloudflare-tunnel)).
-Jellyfin, n8n, Portainer and the dashboard are LAN-only.
+Jellyfin, n8n, Uptime Kuma, Portainer and the dashboard are LAN-only.
 
 **FUTO Notes** is a sync server for the end-to-end encrypted
 [FUTO Notes](https://notes.futo.org) apps; the server only stores encrypted
@@ -109,7 +112,7 @@ rather than `modulab` because the server is on the internet.
 
 **Port scheme:** every web UI gets the next free port from **10000** upwards,
 mapped onto the app's own internal port (e.g. `10001:8096`). When you add a
-stack, give it the next number (10008, ...), add a row here and a tile to
+stack, give it the next number (10010, ...), add a row here and a tile to
 the [dashboard](#dashboard). Only the
 host side changes, so app docs that mention the internal port still apply
 inside the container. Jellyfin's LAN auto-discovery (7359/udp) is not
@@ -264,6 +267,55 @@ other apps. Change it under *Settings → Personal*.
   the credentials can't be decrypted. The files are owned by your user
   (`userns_mode: keep-id`).
 
+## Alerts
+
+[Uptime Kuma](https://github.com/louislam/uptime-kuma) checks the apps, the
+router, the internet connection and a Windows PC, and sends an alert to
+[ntfy](https://docs.ntfy.sh/) when one goes down and when it's back. ntfy
+passes it on to your phone.
+
+**On your phone:** install the ntfy app, add `https://ntfy.<domain>` as the
+default server, log in as `modulab` (password: `./homelab secret ntfy`) and
+subscribe to the topic `alerts`. On an iPhone, also set
+`NTFY_UPSTREAM_BASE_URL=https://ntfy.sh` in `stacks/ntfy/.env` and run
+`./homelab up ntfy`; otherwise alerts arrive late (the reason is in
+`.env.example`).
+
+| Monitor | Alerts when |
+| ------- | ----------- |
+| Internet | Cloudflare's 1.1.1.1 can't be reached for about 1½ minutes |
+| Router | the router stops answering for about 1½ minutes |
+| Public access | Immich doesn't load through the tunnel for about 5 minutes |
+| One per app | the app's health check fails for about 3 minutes |
+| PC | the PC disappears without having been shut down (see below) |
+| T3 Code on PC | the PC is on but T3 Code hasn't answered for 3 minutes |
+
+* **While the internet is down** nothing can reach your phone outside the
+  house. Alerts wait on the server (up to 72 hours) and arrive once the
+  connection is back, with the time they were sent. If this machine itself is
+  off, there is no alert at all: only a service outside the house can tell you.
+* **Changing monitors:** use the web UI. `post-up` creates monitors that are
+  missing (matched by name) and leaves existing ones alone. Pause a monitor to
+  silence it; a deleted one comes back on the next deploy.
+* **Who can send:** nobody without a login. The `homelab` user, used by Uptime
+  Kuma, can only send to `alerts`. To send one yourself:
+  `curl -u modulab -d "Hello" https://ntfy.<domain>/alerts`.
+
+### PC watcher
+
+[`pc-watch/pc_watch.py`](stacks/uptime-kuma/pc-watch/pc_watch.py) runs on the
+host as the systemd user service `homelab-pc-watch` and reports to the *PC* and
+*T3 Code on PC* monitors. It keeps one SSH connection to the PC open and runs
+[`probe.ps1`](stacks/uptime-kuma/pc-watch/probe.ps1) through it, which says
+when Windows starts to shut down, so shutting down, restarting or sleeping
+isn't an alert. Nothing is installed on the PC. When the PC comes back after it
+went off without shutting down, a second message says what Windows recorded:
+power lost or frozen, blue screen, or the power button held down.
+
+Turn it on with the name of an SSH host from `~/.ssh/config` that logs in with
+a key: `PC_WATCH_HOST=<name>` in `stacks/uptime-kuma/.env`, then
+`./homelab up uptime-kuma`. Logs: `journalctl --user -u homelab-pc-watch`.
+
 ## Printing
 
 Any device on the LAN can print through this machine: pick it in the normal
@@ -403,6 +455,8 @@ stacks/
   futo-notes/           FUTO Notes sync server (encrypted blobs + SQLite)
   n8n/                  n8n workflow automation + its Code-node task runners
   opencloud/            OpenCloud file storage and sharing (files.<domain>)
+  ntfy/                 ntfy push notifications (ntfy.<domain>)
+  uptime-kuma/          Uptime Kuma checks and alerts; pc-watch/ watches a Windows PC
   dashboard/            Homepage start page; config/ holds the tiles and widgets,
                         power/ the agent behind the Shut down / Restart buttons
   cloudflared/          Cloudflare Tunnel; config.template.yml maps public hostnames
@@ -425,6 +479,7 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 | `immich.<domain>`        | Immich (`localhost:10002`)     |
 | `futo-notes.<domain>`    | FUTO Notes (`localhost:10003`) |
 | `files.<domain>`         | OpenCloud (`localhost:10007`)  |
+| `ntfy.<domain>`          | ntfy (`localhost:10008`)       |
 
 * **Routing is in git:** [`stacks/cloudflared/config.template.yml`](stacks/cloudflared/config.template.yml)
   (a locally managed tunnel). Before each deploy, the `pre-up` hook renders it
@@ -460,7 +515,7 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 1. Add the new domain to the same Cloudflare account and wait until it's
    *Active*. A brand-new registration can take a few hours before the TLD
    publishes it and Cloudflare issues its HTTPS certificate.
-2. Create the proxied CNAMEs (`immich`, `futo-notes`, `files`, ...) in the new zone
+2. Create the proxied CNAMEs (`immich`, `futo-notes`, `files`, `ntfy`, ...) in the new zone
    **before** anything looks the names up. Otherwise resolvers cache "not
    found" for up to 30 minutes.
 3. Set `HOMELAB_DOMAIN` in `.homelab.env` and run `./homelab up` (sync
