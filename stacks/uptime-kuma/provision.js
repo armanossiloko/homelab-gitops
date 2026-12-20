@@ -35,6 +35,9 @@ const monitors = [
     http("OpenCloud", "http://localhost:10007/status.php"),
     http("Portainer", "https://localhost:10000/api/system/status", { ignoreTls: true }),
 ];
+// Fed by `./homelab backup`, which reports failures itself. No report for 26
+// hours means the nightly backup didn't run.
+monitors.push({ name: "Nightly backup", type: "push", pushToken: env.BACKUP_PUSH_TOKEN, interval: 93600, maxretries: 0 });
 // Fed by pc-watch/pc_watch.py every 20 s. No report for 2 minutes means the
 // watcher itself stopped.
 if (env.PC_WATCH_HOST) {

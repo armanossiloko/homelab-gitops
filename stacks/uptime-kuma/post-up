@@ -23,7 +23,7 @@ done
 
 # Values go through the environment so secrets aren't in the process list.
 podman exec -i -e UPTIME_KUMA_PASSWORD -e NTFY_PUBLISHER_PASSWORD -e HOMELAB_DOMAIN -e ROUTER_HOST \
-  -e PC_WATCH_HOST -e PC_WATCH_T3_PORT -e PC_PUSH_TOKEN -e T3_PUSH_TOKEN \
+  -e PC_WATCH_HOST -e PC_WATCH_T3_PORT -e PC_PUSH_TOKEN -e T3_PUSH_TOKEN -e BACKUP_PUSH_TOKEN \
   uptime-kuma node - <provision.js
 
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"

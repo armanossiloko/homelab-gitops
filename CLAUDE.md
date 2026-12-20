@@ -30,6 +30,9 @@ in their hooks (see `stacks/opencloud/pre-up`).
 - New web UI: the next free port from 10000 (see the port scheme in README),
   a tile in `stacks/dashboard/config/services.yaml`, a row in the README
   services table.
+- New stack: the nightly backup covers `$HOMELAB_DATA/<stack>` if it holds plain
+  files or SQLite. Anything else needs a case in `backup_stack` in `homelab`
+  (README, "Backups").
 - Publishing a service: a rule in `stacks/cloudflared/config.template.yml`
   using `{{DOMAIN}}`, plus a proxied DNS CNAME in Cloudflare (README,
   "Cloudflare Tunnel").

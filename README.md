@@ -292,6 +292,7 @@ subscribe to the topic `alerts`. On an iPhone, also set
 | One per app | the app's health check fails for about 3 minutes |
 | PC | the PC disappears without having been shut down (see below) |
 | T3 Code on PC | the PC is on but T3 Code hasn't answered for 3 minutes |
+| Nightly backup | a backup failed, or none has finished for 26 hours ([Backups](#backups)) |
 
 * **While the internet is down** nothing can reach your phone outside the
   house. Alerts wait on the server (up to 72 hours) and arrive once the
@@ -438,6 +439,7 @@ Podman 5 fixes this.
 ./homelab compose immich ps   # any compose command, aimed at Podman
 ./homelab sync                # sync now instead of waiting for the timer
 ./homelab autosync off        # pause GitOps on this machine
+./homelab backup              # back up all app data now (runs nightly by itself)
 ./homelab printing            # set up network printing (sudo) and list printers
 ```
 
@@ -450,7 +452,8 @@ daemon is around.
 ```
 bootstrap.sh            one-shot setup + deploy (calls ./homelab bootstrap)
 homelab                 CLI: up/down/update/sync/status/...
-homelab.conf            shared settings: data dir, media root, ports (no domain: that is in .homelab.env)
+backup/copy.py          copies one app's data into a backup (used by ./homelab backup)
+homelab.conf            shared settings: data dir, media root, backups, ports (no domain: that is in .homelab.env)
 stacks/
   portainer/            Portainer CE (admin password from .env secret)
   immich/               Immich server, ML, Valkey, Postgres (+ upstream hwaccel files)
@@ -573,17 +576,75 @@ If a machine has no `/dev/dri`, remove the `devices:` entry in
 
 ## Backups
 
-Two places hold everything worth keeping:
+Every night at 03:30 the systemd user timer `homelab-backup` copies every app's
+data to `/modulab/backups/<date>/`, one folder per app, and keeps the newest 7
+days. `bootstrap` turns it on. Change the place or the number of days with
+`HOMELAB_BACKUPS` and `HOMELAB_BACKUP_KEEP` in `.homelab.env`, then run
+`./homelab autobackup on`.
 
-* **`/modulab/media`** (SSD): your movies, shows, cartoons and wrestling, plus `images/`,
-  which holds every Immich photo and video and Immich's nightly database
-  dumps in `images/backups/`, and `files/`, everyone's OpenCloud files.
-* **`~/homelab-data`**: `immich/postgres` (Immich's live database),
-  `jellyfin/config` (users, watch history, metadata), `n8n` (workflows,
-  credentials and their encryption key) and `opencloud/config` (OpenCloud's
-  secrets, needed to use `media/files`).
+```bash
+./homelab backup              # back up now (replaces today's backup)
+./homelab autobackup status   # next run and the backups there are
+./homelab autobackup off      # turn the nightly run off
+journalctl --user -u homelab-backup   # what happened
+```
 
-Both drives are in the same machine, so copy both folders to another disk or
-location. Files created by containers that run as a non-root user (for example
-Postgres) are owned by a sub-UID on the host. To back them up or inspect them,
-use `podman unshare`, e.g. `podman unshare tar czf backup.tgz ~/homelab-data`.
+| In the backup | Contents | How it's copied |
+| ------------- | -------- | --------------- |
+| `futo-notes`, `n8n`, `ntfy`, `uptime-kuma`, `jellyfin` | their whole data folder (Jellyfin without cache and logs) | while running; SQLite databases with SQLite's backup function, then checked |
+| `immich/database.sql.gz` | Immich's database: albums, people, users, settings | `pg_dump` while running |
+| `opencloud` | everyone's files, and the config needed to read them | OpenCloud stops for a few seconds |
+| `portainer` | Portainer's database | Portainer stops for a few seconds |
+| `settings` | `.homelab.env`, every stack's `.env`, extra tunnel rules | plain copy |
+
+* **Not included:** Immich's photos and videos (`/modulab/media/images`), and
+  movies, shows, cartoons and wrestling.
+* **What it protects against:** a broken update, a deleted file or a dead system
+  drive. `/modulab/backups` is on the same SSD as the photos and the OpenCloud
+  files, so if *that* drive dies, they are gone along with the backups. Copy
+  `/modulab/media` and `/modulab/backups` to another machine or disk as well.
+* **Space:** a file that didn't change since the day before is a hard link to
+  that copy and takes no extra space. Don't edit files inside a backup: the
+  other days may share them.
+* **If it fails,** the *Nightly backup* monitor in Uptime Kuma sends an alert,
+  also when no backup has finished for 26 hours. Old backups are only deleted
+  after a night in which everything worked.
+* **Private:** the folder holds passwords and keys and only your user can open
+  it. Files of some apps belong to a sub-UID; use `podman unshare` to look at
+  them, e.g. `podman unshare ls -l /modulab/backups/<date>/uptime-kuma`.
+* **New stacks** are included by themselves if their data is in
+  `~/homelab-data/<stack>` and is plain files or SQLite. For any other database
+  or place, add a case to `backup_stack` in `homelab`.
+
+### Restoring
+
+An app whose data is in `~/homelab-data/<stack>` (here n8n):
+
+```bash
+./homelab down n8n
+podman unshare rsync -aHX --delete /modulab/backups/<date>/n8n/ ~/homelab-data/n8n/
+./homelab up n8n
+```
+
+OpenCloud has two folders; restore both from the same day: `opencloud/config/`
+to `~/homelab-data/opencloud/config/` and `opencloud/files/` to
+`/modulab/media/files/`. Portainer's data goes to the folder printed by
+`podman volume inspect portainer_portainer_data --format '{{.Mountpoint}}'`.
+
+Immich's database is loaded into an empty Postgres:
+
+```bash
+./homelab down immich
+podman unshare mv ~/homelab-data/immich/postgres ~/homelab-data/immich/postgres.old
+mkdir ~/homelab-data/immich/postgres
+./homelab compose immich up -d database   # wait about 20 seconds
+zcat /modulab/backups/<date>/immich/database.sql.gz |
+  podman exec -i immich_postgres psql -U postgres -d immich -q --single-transaction -v ON_ERROR_STOP=1
+./homelab up immich                       # then delete postgres.old
+```
+
+On a new machine, clone the repo, copy the contents of `settings/` into it, put
+the data folders back and run `./bootstrap.sh`.
+
+Immich also writes its own nightly database dumps to
+`/modulab/media/images/backups` (Administration → Settings → Backup).

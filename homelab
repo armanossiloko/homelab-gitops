@@ -28,7 +28,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # Settings: homelab.conf (tracked, shared defaults) is overridden by .homelab.env
 # (gitignored, this machine only). `bootstrap` saves any HOMELAB_* variable you
 # pass on its command line into .homelab.env, e.g. HOMELAB_MEDIA=/srv/media ./bootstrap.sh
-CONF_VARS=(HOMELAB_DATA HOMELAB_MEDIA HOMELAB_SYNC_INTERVAL HOMELAB_PORTS HOMELAB_HOST HOMELAB_DOMAIN)
+CONF_VARS=(HOMELAB_DATA HOMELAB_MEDIA HOMELAB_BACKUPS HOMELAB_BACKUP_KEEP HOMELAB_SYNC_INTERVAL HOMELAB_PORTS HOMELAB_HOST HOMELAB_DOMAIN)
 SHARED_CONF="$ROOT/homelab.conf"
 
 save_conf_overrides() {
@@ -48,7 +48,7 @@ load_local_conf() {
   # shellcheck disable=SC1090
   [[ -f $LOCAL_CONF ]] && source "$LOCAL_CONF"
   : "${HOMELAB_DATA:=$HOME/homelab-data}" "${HOMELAB_MEDIA:=$HOME/media}" "${HOMELAB_SYNC_INTERVAL:=5min}"
-  : "${HOMELAB_PORTS:=10000:10099}"
+  : "${HOMELAB_PORTS:=10000:10099}" "${HOMELAB_BACKUPS:=$HOME/homelab-backups}" "${HOMELAB_BACKUP_KEEP:=7}"
 }
 
 # This machine's LAN address, for links shown to people (HOMELAB_HOST overrides
@@ -321,6 +321,194 @@ EOF
   esac
 }
 
+# ---------------------------------------------------------------- backups --
+
+# `homelab backup` (run nightly by a systemd timer) writes one folder per day to
+# $HOMELAB_BACKUPS, with every app's data as plain files, and keeps the newest
+# $HOMELAB_BACKUP_KEEP. See "Backups" in README.md, also for restoring.
+DAY_GLOB='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+BACKUP_TMP='' BACKUP_STOPPED=''
+
+env_value() { # env_value <stack> <key>: one value from the stack's .env, or nothing
+  [[ ! -f $STACKS_DIR/$1/.env ]] || sed -n "s/^$2=//p" "$STACKS_DIR/$1/.env" | tail -1
+}
+
+backup_days() { # finished backups, oldest first
+  find "$HOMELAB_BACKUPS" -mindepth 1 -maxdepth 1 -type d -name "$DAY_GLOB" | sort
+}
+
+backup_copy() { # backup_copy <source folder> <path in the backup> [rsync exclude...]
+  local src=$1 name=$2 prev='' day; shift 2
+  while read -r day; do [[ -d $day/$name ]] && prev=$day/$name; done < <(backup_days)
+  mkdir -p "$(dirname "$BACKUP_TMP/$name")" || return 1
+  podman unshare python3 -I "$ROOT/backup/copy.py" "$src" "$BACKUP_TMP/$name" "$prev" "$@"
+}
+
+# For apps whose data can't be copied while they run: pause_stack before the
+# copy, resume_stack after it. A stack that wasn't running stays off.
+pause_stack() {
+  [[ -n $(podman ps -q --filter "label=com.docker.compose.project=$1") ]] || return 0
+  local out
+  BACKUP_STOPPED=$1
+  out=$(compose "$1" stop 2>&1) || { echo "$out" >&2; return 1; }
+}
+resume_stack() {
+  [[ -n $BACKUP_STOPPED ]] || return 0
+  local out
+  out=$(compose "$BACKUP_STOPPED" start 2>&1) || { echo "$out" >&2; warn "$BACKUP_STOPPED: could not start it again"; return 1; }
+  BACKUP_STOPPED=''
+}
+
+# Back up one stack. By default that is its folder in $HOMELAB_DATA, copied
+# while the app runs, which is safe for SQLite databases and plain files. Other
+# databases need a dump or a paused stack.
+backup_stack() {
+  local s=$1 rc=0 dump
+  case $s in
+    immich) # The photos themselves are not included, only the database.
+      mkdir -p "$BACKUP_TMP/immich" && dump="$BACKUP_TMP/immich/database.sql.gz" || return 1
+      for _ in $(seq 60); do # after a reboot the database may still be starting
+        podman --events-backend=none exec immich_postgres sh -c 'pg_isready -q -U "$POSTGRES_USER"' 2>/dev/null && break
+        sleep 2
+      done
+      podman --events-backend=none exec immich_postgres sh -c \
+        'exec pg_dump --clean --if-exists --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' | gzip >"$dump" || return 1
+      [[ $(zcat "$dump" | tail -n 10) == *'PostgreSQL database dump complete'* ]] ;;
+    jellyfin) backup_copy "$HOMELAB_DATA/jellyfin" jellyfin '/cache/*' '/config/log/*' ;;
+    opencloud)
+      pause_stack opencloud &&
+        backup_copy "$(env_value opencloud OPENCLOUD_CONFIG)" opencloud/config &&
+        backup_copy "$(env_value opencloud OPENCLOUD_DATA)" opencloud/files || rc=1
+      resume_stack || rc=1
+      return $rc ;;
+    portainer)
+      pause_stack portainer &&
+        backup_copy "$(podman volume inspect portainer_portainer_data --format '{{.Mountpoint}}')" portainer || rc=1
+      resume_stack || rc=1
+      return $rc ;;
+    *) [[ ! -d $HOMELAB_DATA/$s ]] || backup_copy "$HOMELAB_DATA/$s" "$s" ;;
+  esac
+}
+
+# The settings and secrets git ignores; a restore on a new machine needs them.
+backup_settings() {
+  (
+    cd "$ROOT"
+    shopt -s nullglob
+    files=(.homelab.env stacks/*/.env stacks/cloudflared/ingress.local.yml)
+    for f in "${files[@]}"; do
+      [[ ! -f $f ]] || { mkdir -p "$BACKUP_TMP/settings/$(dirname "$f")" && cp -p "$f" "$BACKUP_TMP/settings/$f"; } || exit 1
+    done
+  )
+}
+
+# Tell Uptime Kuma how it went. Its "Nightly backup" monitor sends an alert when
+# a backup fails, and when none has finished for 26 hours.
+backup_report() { # backup_report up|down <message>
+  local token; token=$(env_value uptime-kuma BACKUP_PUSH_TOKEN)
+  [[ -n $token ]] || return 0
+  curl -fsS -o /dev/null --max-time 10 -G --data-urlencode "status=$1" --data-urlencode "msg=$2" \
+    -K - <<<"url = http://localhost:10009/api/push/$token" || warn "could not report to Uptime Kuma"
+}
+
+cmd_backup() {
+  load_local_conf
+  # Not created here: if the drive isn't mounted, the folder is missing, and
+  # creating it would quietly fill the system drive instead.
+  if [[ ! -d $HOMELAB_BACKUPS ]]; then
+    backup_report down "$HOMELAB_BACKUPS is missing"
+    die "$HOMELAB_BACKUPS is missing (drive not mounted?); ./homelab autobackup on creates it"
+  fi
+  exec 9<"$HOMELAB_BACKUPS"
+  flock -n 9 || die "another backup is running"
+  ensure_socket
+  find_compose
+
+  local s day old failed=() start=$SECONDS
+  day="$HOMELAB_BACKUPS/$(date +%F)"
+  BACKUP_TMP="$HOMELAB_BACKUPS/.unfinished" old="$HOMELAB_BACKUPS/.replaced"
+  trap resume_stack EXIT
+  trap 'exit 1' INT TERM HUP
+  podman unshare rm -rf "$BACKUP_TMP" "$old"
+  mkdir -m 700 "$BACKUP_TMP"
+
+  for s in $(all_stacks); do
+    log "$s: backing up"
+    backup_stack "$s" && continue
+    warn "$s: backup failed"
+    failed+=("$s")
+    podman unshare rm -rf "${BACKUP_TMP:?}/$s" # no half copies
+  done
+  log "settings: backing up"
+  backup_settings || { warn "settings: backup failed"; failed+=(settings); }
+
+  # A second backup on the same day replaces the first.
+  [[ ! -d $day ]] || mv -T "$day" "$old"
+  mv -T "$BACKUP_TMP" "$day"
+  podman unshare rm -rf "$old"
+
+  if ((${#failed[@]})); then
+    # Older backups may hold the last good copy of what failed: delete nothing.
+    backup_report down "failed: ${failed[*]}"
+    die "backup incomplete, failed: ${failed[*]} (older backups kept)"
+  fi
+  backup_days | head -n "-$HOMELAB_BACKUP_KEEP" | while read -r old; do
+    log "deleting old backup $(basename "$old")"
+    podman unshare rm -rf "$old"
+  done
+  log "backup finished in $((SECONDS - start)) s: $day"
+  backup_report up "finished in $((SECONDS - start)) s"
+}
+
+cmd_autobackup() {
+  load_local_conf
+  case ${1:-status} in
+    on)
+      [[ $HOMELAB_BACKUP_KEEP =~ ^[1-9][0-9]*$ ]] || die "HOMELAB_BACKUP_KEEP must be a number above 0"
+      mkdir -p "$HOMELAB_BACKUPS" || die "cannot create $HOMELAB_BACKUPS (set HOMELAB_BACKUPS in .homelab.env)"
+      chmod u=rwx,go=,g-s "$HOMELAB_BACKUPS" # holds passwords and keys
+      mkdir -p "$UNIT_DIR"
+      cat >"$UNIT_DIR/homelab-backup.service" <<EOF
+[Unit]
+Description=Homelab backup to $HOMELAB_BACKUPS
+After=podman.socket
+
+[Service]
+Type=oneshot
+WorkingDirectory=$ROOT
+Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=$ROOT/homelab backup
+Nice=10
+IOSchedulingClass=idle
+EOF
+      cat >"$UNIT_DIR/homelab-backup.timer" <<EOF
+[Unit]
+Description=Back up the homelab every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+# Catch up after boot if the machine was off at that time
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+      systemctl --user daemon-reload
+      systemctl --user enable --now homelab-backup.timer >/dev/null
+      log "nightly backup on: 03:30, newest $HOMELAB_BACKUP_KEEP kept in $HOMELAB_BACKUPS (logs: journalctl --user -u homelab-backup)"
+      ;;
+    off)
+      systemctl --user disable --now homelab-backup.timer >/dev/null 2>&1 || true
+      log "nightly backup off (existing backups are kept; pause the \"Nightly backup\" monitor in Uptime Kuma)"
+      ;;
+    status)
+      systemctl --user list-timers homelab-backup.timer --no-pager
+      [[ ! -d $HOMELAB_BACKUPS ]] || backup_days
+      ;;
+    *) die "usage: homelab autobackup on|off|status" ;;
+  esac
+}
+
 # One-shot host setup + deploy. Idempotent: safe to re-run at any time.
 cmd_bootstrap() {
   log "checking prerequisites"
@@ -357,6 +545,7 @@ cmd_bootstrap() {
   enable_power_control
   enable_printing
   cmd_up || warn "some stacks did not start; fix them and run ./homelab up"
+  cmd_autobackup on
   if git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     cmd_autosync on
   else
@@ -612,6 +801,8 @@ Usage: ./homelab <command> [stack...]
   compose <stack> … run any compose command against a stack
   sync              pull from git and apply changed stacks (what the timer runs)
   autosync on|off   install/remove the systemd sync timer
+  backup            back up every app's data now
+  autobackup on|off install/remove the nightly backup timer
   secret <stack>    print a generated password (portainer, futo-notes,
                     opencloud, ntfy, uptime-kuma)
   printing          set up network printing (sudo) and list the printers
@@ -633,6 +824,8 @@ case ${1:-help} in
   sync)      shift; cmd_sync ;;
   apply)     shift; cmd_apply "$@" ;;
   autosync)  shift; cmd_autosync "$@" ;;
+  backup)    shift; cmd_backup ;;
+  autobackup) shift; cmd_autobackup "$@" ;;
   secret)    shift; cmd_secret "$@" ;;
   printing)  shift; cmd_printing ;;
   urls)      load_local_conf; print_urls ;;
