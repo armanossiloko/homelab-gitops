@@ -251,7 +251,7 @@ other apps. Change it under *Settings → Personal*.
 
 * **LAN only:** not published through the Cloudflare tunnel. Webhooks are
   reachable only from the LAN, at `http://<host>:10006/webhook/<path>`. The
-  `pre-up` hook sets n8n's `WEBHOOK_URL` to this machine's LAN address on each
+  `pre-up` hook sets n8n's `N8N_WEBHOOK_URL` to this machine's LAN address on each
   deploy, so the URLs shown in the editor work from other devices. If the
   address changes, run `./homelab up n8n`. Services that call webhooks from the
   internet (GitHub, Stripe, Telegram bots...) can't reach it, and OAuth sign-in
@@ -261,9 +261,10 @@ other apps. Change it under *Settings → Personal*.
   Python. Python has no imports by default (the sandbox rejects them).
 * **Images** come from GHCR (`ghcr.io/n8n-io/...`), the same builds as Docker
   Hub without its anonymous pull limit. `n8n` and `n8n-runners` must be the same
-  version; `./homelab update n8n` pulls both. They are pinned to major version 2
-  (`:2`), so updates stay on 2.x. Read the v3 breaking changes before moving both
-  to a 3.x tag (there is no `:3` tag, only full versions such as `3.6.8`).
+  version; `./homelab update n8n` pulls both. They follow `latest`
+  (n8n publishes no `:3` tag), which also crosses major versions, so check the
+  release notes first. n8n can't go back to an older major version without
+  restoring its database.
 * **Data:** `~/homelab-data/n8n` holds the SQLite database and `config`, the
   encryption key for saved credentials. Keep the two together: without the key
   the credentials can't be decrypted. The files are owned by your user

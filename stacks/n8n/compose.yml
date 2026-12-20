@@ -8,9 +8,9 @@ name: n8n
 services:
   n8n:
     container_name: n8n
-    # Pinned to major version 2: 3.x has breaking changes. Keep n8n-runners on
-    # the same tag.
-    image: ghcr.io/n8n-io/n8n:2
+    # `latest` also crosses major versions (n8n publishes no `:3` tag), so check
+    # the release notes before updating. Keep n8n-runners on the same tag.
+    image: ghcr.io/n8n-io/n8n:latest
     restart: always
     # The image runs as uid 1000 ("node"). keep-id maps that to your user, so
     # the files in N8N_DATA are owned by you on the host, not by a sub-UID.
@@ -22,7 +22,7 @@ services:
       GENERIC_TIMEZONE: ${TZ:-Etc/UTC} # timezone for Schedule triggers
       # Written by the pre-up hook: http://<LAN address>:10006/. Used for the
       # webhook and OAuth callback URLs n8n shows in the editor.
-      WEBHOOK_URL: ${N8N_URL:?run ./homelab up n8n (the pre-up hook sets it)}
+      N8N_WEBHOOK_URL: ${N8N_URL:?run ./homelab up n8n (the pre-up hook sets it)}
       N8N_EDITOR_BASE_URL: ${N8N_URL}
       # Secure-only cookies would break logging in over plain http on the LAN.
       N8N_SECURE_COOKIE: "false"
@@ -48,7 +48,7 @@ services:
   # both together (./homelab update n8n does).
   n8n-runners:
     container_name: n8n-runners
-    image: ghcr.io/n8n-io/runners:2
+    image: ghcr.io/n8n-io/runners:latest
     restart: always
     environment:
       GENERIC_TIMEZONE: ${TZ:-Etc/UTC}
