@@ -261,7 +261,9 @@ other apps. Change it under *Settings → Personal*.
   Python. Python has no imports by default (the sandbox rejects them).
 * **Images** come from GHCR (`ghcr.io/n8n-io/...`), the same builds as Docker
   Hub without its anonymous pull limit. `n8n` and `n8n-runners` must be the same
-  version; `./homelab update n8n` pulls both.
+  version; `./homelab update n8n` pulls both. They are pinned to major version 2
+  (`:2`), so updates stay on 2.x. Read the v3 breaking changes before moving both
+  to a 3.x tag (there is no `:3` tag, only full versions such as `3.6.8`).
 * **Data:** `~/homelab-data/n8n` holds the SQLite database and `config`, the
   encryption key for saved credentials. Keep the two together: without the key
   the credentials can't be decrypted. The files are owned by your user

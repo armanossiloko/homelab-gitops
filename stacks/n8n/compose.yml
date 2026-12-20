@@ -8,7 +8,9 @@ name: n8n
 services:
   n8n:
     container_name: n8n
-    image: ghcr.io/n8n-io/n8n:latest
+    # Pinned to major version 2: 3.x has breaking changes. Keep n8n-runners on
+    # the same tag.
+    image: ghcr.io/n8n-io/n8n:2
     restart: always
     # The image runs as uid 1000 ("node"). keep-id maps that to your user, so
     # the files in N8N_DATA are owned by you on the host, not by a sub-UID.
@@ -46,7 +48,7 @@ services:
   # both together (./homelab update n8n does).
   n8n-runners:
     container_name: n8n-runners
-    image: ghcr.io/n8n-io/runners:latest
+    image: ghcr.io/n8n-io/runners:2
     restart: always
     environment:
       GENERIC_TIMEZONE: ${TZ:-Etc/UTC}
