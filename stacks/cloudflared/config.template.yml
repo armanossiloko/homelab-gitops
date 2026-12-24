@@ -27,11 +27,6 @@ ingress:
   - hostname: files.{{DOMAIN}}
     service: http://localhost:10007
 
-  # No Cloudflare Access here: the ntfy app can't complete a login page. ntfy
-  # has its own logins and refuses everyone else.
-  - hostname: ntfy.{{DOMAIN}}
-    service: http://localhost:10008
-
   # Kaneo has its own logins, and accounts only by invitation. Attachments are
   # uploaded straight to its storage, under the same hostname, with links Kaneo
   # signs; so this rule comes first. The storage uses a certificate made by

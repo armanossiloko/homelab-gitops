@@ -4,8 +4,8 @@
 One SSH connection stays open and runs probe.ps1 on the PC, which sends a line
 every 15 seconds and another when Windows starts shutting down. So a PC that
 was shut down on purpose can be told apart from one that just disappeared, and
-only the second is an alert. When the PC is back after starting without a
-proper shutdown, that is sent to ntfy as a message of its own.
+only the second counts as down. When the PC is back after starting without a
+proper shutdown, the reason Windows recorded goes to the log.
 """
 import base64
 import json
@@ -23,7 +23,6 @@ HOST = os.environ["PC_WATCH_HOST"]
 T3_PORT = os.environ.get("PC_WATCH_T3_PORT", "")
 ROUTER = os.environ["ROUTER_HOST"]
 KUMA = os.environ.get("KUMA_URL", "http://localhost:10009")
-NTFY = os.environ.get("NTFY_URL", "http://localhost:10008")
 STATE = Path(os.environ["STATE_DIRECTORY"]) / "state.json"
 
 TICK = 20  # seconds between reports to Uptime Kuma
@@ -54,15 +53,8 @@ def clock(t):
     return time.strftime("%H:%M" if same_day else "%a %d %b %H:%M", time.localtime(t))
 
 
-def notify(title, message):
-    body = json.dumps({"topic": "alerts", "title": title, "message": message, "priority": 4, "tags": ["zap"]})
-    login = base64.b64encode(f"homelab:{os.environ['NTFY_PUBLISHER_PASSWORD']}".encode()).decode()
-    req = urllib.request.Request(NTFY, body.encode(), {"Authorization": f"Basic {login}"})
-    urllib.request.urlopen(req, timeout=10).close()
-
-
 def report_cut(record, code, held, last_beat):
-    """The PC's newest start without a proper shutdown; tell once about each."""
+    """The PC's newest start without a proper shutdown; log each once."""
     if state["last_cut"] == record:
         return
     if state["last_cut"] is not None:  # None: first run, only remember it
@@ -73,7 +65,7 @@ def report_cut(record, code, held, last_beat):
         else:
             why = "It lost power, froze or was reset. Windows recorded no crash."
         when = f" Last seen {clock(last_beat)}." if last_beat else ""
-        notify("PC went off without shutting down", f"{why}{when} Back on {clock(time.time())}.")
+        print(f"PC went off without shutting down. {why}{when} Back on {clock(time.time())}.", flush=True)
     with lock:
         state["last_cut"] = record
         save()
@@ -83,10 +75,7 @@ def handle(line):
     global online_since, t3_seen
     now = time.time()
     if m := re.fullmatch(r"cut (\d+) (\d*) ([01])", line):
-        try:
-            report_cut(*m.groups(), state["last_beat"])
-        except OSError as e:  # not remembered, so it's sent on the next connect
-            print(f"could not send to ntfy: {e}", flush=True)
+        report_cut(*m.groups(), state["last_beat"])
     elif m := re.fullmatch(r"beat ([01-])", line):
         with lock:
             if now - state["last_beat"] > SILENT or not online_since:

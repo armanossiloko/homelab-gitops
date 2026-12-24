@@ -409,7 +409,7 @@ backup_settings() {
   )
 }
 
-# Tell Uptime Kuma how it went. Its "Nightly backup" monitor sends an alert when
+# Tell Uptime Kuma how it went. Its "Nightly backup" monitor goes down when
 # a backup fails, and when none has finished for 26 hours.
 backup_report() { # backup_report up|down <message>
   local token; token=$(env_value uptime-kuma BACKUP_PUSH_TOKEN)
@@ -776,7 +776,6 @@ print_urls() {
   [[ -f $STACKS_DIR/futo-notes/compose.yml ]] && echo "  FUTO Notes http://$host:10003   (sync password: ./homelab secret futo-notes)"
   [[ -f $STACKS_DIR/opencloud/compose.yml ]] && echo "  OpenCloud  https://files.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}  (user: admin, password: ./homelab secret opencloud)"
   [[ -f $STACKS_DIR/n8n/compose.yml ]]       && echo "  n8n        http://$host:10006   (modulab@modulab.lan / Modulab1)"
-  [[ -f $STACKS_DIR/ntfy/compose.yml ]]      && echo "  ntfy       https://ntfy.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}   (user: modulab, password: ./homelab secret ntfy)"
   [[ -f $STACKS_DIR/uptime-kuma/compose.yml ]] && echo "  Uptime Kuma http://$host:10009  (user: modulab, password: ./homelab secret uptime-kuma)"
   [[ -f $STACKS_DIR/kaneo/compose.yml ]]     && echo "  Kaneo      https://kaneo.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}  (user: modulab@modulab.lan, password: ./homelab secret kaneo)"
   echo "  Podman Desktop: Containers tab (rootless Podman engine)"
@@ -788,10 +787,9 @@ cmd_secret() {
     portainer)  key=PORTAINER_ADMIN_PASSWORD ;;
     futo-notes) key=FUTO_NOTES_PASSWORD ;;
     opencloud)  key=OPENCLOUD_ADMIN_PASSWORD ;;
-    ntfy)       key=NTFY_PASSWORD ;;
     uptime-kuma) key=UPTIME_KUMA_PASSWORD ;;
     kaneo)      key=KANEO_ADMIN_PASSWORD ;;
-    *) die "usage: homelab secret portainer|futo-notes|opencloud|ntfy|uptime-kuma|kaneo" ;;
+    *) die "usage: homelab secret portainer|futo-notes|opencloud|uptime-kuma|kaneo" ;;
   esac
   grep "^$key=" "$STACKS_DIR/$1/.env" | cut -d= -f2-
 }
@@ -813,7 +811,7 @@ Usage: ./homelab <command> [stack...]
   backup            back up every app's data now
   autobackup on|off install/remove the nightly backup timer
   secret <stack>    print a generated password (portainer, futo-notes,
-                    opencloud, ntfy, uptime-kuma, kaneo)
+                    opencloud, uptime-kuma, kaneo)
   printing          set up network printing (sudo) and list the printers
   urls              print service URLs
 

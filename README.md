@@ -93,7 +93,6 @@ mounted at `/mnt/media` and bind-mounted at `/modulab`), not on the OS drive.
 | 10005     | Power agent | (no page)                | used by the dashboard's Shut down / Restart buttons     |
 | **10006** | n8n       | http://&lt;host&gt;:10006     | `modulab@modulab.lan` / `Modulab1` (see [n8n](#n8n)) |
 | 10007     | OpenCloud | https://files.&lt;domain&gt; | `admin` / `./homelab secret opencloud` (random per machine; see [OpenCloud](#opencloud)) |
-| 10008     | ntfy      | https://ntfy.&lt;domain&gt; | `modulab` / `./homelab secret ntfy` (random per machine; see [Alerts](#alerts)) |
 | **10009** | Uptime Kuma | http://&lt;host&gt;:10009   | `modulab` / `./homelab secret uptime-kuma` (random per machine) |
 | 10010     | Kaneo     | https://kaneo.&lt;domain&gt; | `modulab@modulab.lan` / `./homelab secret kaneo` (random per machine; see [Kaneo](#kaneo)) |
 | 10011     | Kaneo attachments | (no page)          | used by Kaneo only                                      |
@@ -101,9 +100,8 @@ mounted at `/mnt/media` and bind-mounted at `/modulab`), not on the OS drive.
 
 **From the internet:** Immich (**https://immich.&lt;domain&gt;**),
 FUTO Notes (**https://futo-notes.&lt;domain&gt;**), OpenCloud
-(**https://files.&lt;domain&gt;**, the only way to reach it), Kaneo
-(**https://kaneo.&lt;domain&gt;**, also the only way) and ntfy
-(**https://ntfy.&lt;domain&gt;**) are published
+(**https://files.&lt;domain&gt;**, the only way to reach it) and Kaneo
+(**https://kaneo.&lt;domain&gt;**, also the only way) are published
 through a Cloudflare Tunnel (see [Cloudflare Tunnel](#cloudflare-tunnel)).
 Jellyfin, n8n, Uptime Kuma, Portainer and the dashboard are LAN-only.
 
@@ -257,8 +255,7 @@ assignees, labels, due dates, subtasks, comments and attachments.
   Nobody can create an account without such a link
   (`DISABLE_REGISTRATION`). An invitation can be limited to selected projects.
 * **No emails:** there is no mail server, so invitations and "forgot password"
-  aren't mailed. For alerts, each person can add an ntfy topic under
-  *Settings → Notifications*.
+  aren't mailed.
 * **Public only:** the port is bound to localhost, because logins only work on
   the https URL.
 * **Everything stays on this machine:** projects and accounts in Postgres,
@@ -303,22 +300,14 @@ other apps. Change it under *Settings → Personal*.
   the credentials can't be decrypted. The files are owned by your user
   (`userns_mode: keep-id`).
 
-## Alerts
+## Monitoring
 
 [Uptime Kuma](https://github.com/louislam/uptime-kuma) checks the apps, the
-router, the internet connection and a Windows PC, and sends an alert to
-[ntfy](https://docs.ntfy.sh/) when one goes down and when it's back. ntfy
-passes it on to your phone.
+router, the internet connection and a Windows PC, and keeps a history of when
+each was down.
 
-**On your phone:** install the ntfy app, add `https://ntfy.<domain>` as the
-default server, log in as `modulab` (password: `./homelab secret ntfy`) and
-subscribe to the topic `alerts`. On an iPhone, also set
-`NTFY_UPSTREAM_BASE_URL=https://ntfy.sh` in `stacks/ntfy/.env` and run
-`./homelab up ntfy`; otherwise alerts arrive late (the reason is in
-`.env.example`).
-
-| Monitor | Alerts when |
-| ------- | ----------- |
+| Monitor | Goes down when |
+| ------- | -------------- |
 | Internet | Cloudflare's 1.1.1.1 can't be reached for about 1½ minutes |
 | Router | the router stops answering for about 1½ minutes |
 | Public access | Immich doesn't load through the tunnel for about 5 minutes |
@@ -327,16 +316,13 @@ subscribe to the topic `alerts`. On an iPhone, also set
 | T3 Code on PC | the PC is on but T3 Code hasn't answered for 3 minutes |
 | Nightly backup | a backup failed, or none has finished for 26 hours ([Backups](#backups)) |
 
-* **While the internet is down** nothing can reach your phone outside the
-  house. Alerts wait on the server (up to 72 hours) and arrive once the
-  connection is back, with the time they were sent. If this machine itself is
-  off, there is no alert at all: only a service outside the house can tell you.
 * **Changing monitors:** use the web UI. `post-up` creates monitors that are
   missing (matched by name) and leaves existing ones alone. Pause a monitor to
   silence it; a deleted one comes back on the next deploy.
-* **Who can send:** nobody without a login. The `homelab` user, used by Uptime
-  Kuma, can only send to `alerts`. To send one yourself:
-  `curl -u modulab -d "Hello" https://ntfy.<domain>/alerts`.
+* **Alerts:** none are sent; look at the web UI or the dashboard. To get them,
+  add a notification in the web UI under *Settings → Notifications* (email,
+  Telegram, Discord and many others), with *Default enabled* and *Apply on all
+  existing monitors* on.
 
 ### PC watcher
 
@@ -345,8 +331,8 @@ host as the systemd user service `homelab-pc-watch` and reports to the *PC* and
 *T3 Code on PC* monitors. It keeps one SSH connection to the PC open and runs
 [`probe.ps1`](stacks/uptime-kuma/pc-watch/probe.ps1) through it, which says
 when Windows starts to shut down, so shutting down, restarting or sleeping
-isn't an alert. Nothing is installed on the PC. When the PC comes back after it
-went off without shutting down, a second message says what Windows recorded:
+doesn't count as down. Nothing is installed on the PC. When the PC comes back
+after it went off without shutting down, the log says what Windows recorded:
 power lost or frozen, blue screen, or the power button held down.
 
 Turn it on with the name of an SSH host from `~/.ssh/config` that logs in with
@@ -495,8 +481,7 @@ stacks/
   kaneo/                Kaneo project boards, Postgres, Silo for attachments (kaneo.<domain>)
   n8n/                  n8n workflow automation + its Code-node task runners
   opencloud/            OpenCloud file storage and sharing (files.<domain>)
-  ntfy/                 ntfy push notifications (ntfy.<domain>)
-  uptime-kuma/          Uptime Kuma checks and alerts; pc-watch/ watches a Windows PC
+  uptime-kuma/          Uptime Kuma checks; pc-watch/ watches a Windows PC
   dashboard/            Homepage start page; config/ holds the tiles and widgets,
                         power/ the agent behind the Shut down / Restart buttons
   cloudflared/          Cloudflare Tunnel; config.template.yml maps public hostnames
@@ -519,7 +504,6 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 | `immich.<domain>`        | Immich (`localhost:10002`)     |
 | `futo-notes.<domain>`    | FUTO Notes (`localhost:10003`) |
 | `files.<domain>`         | OpenCloud (`localhost:10007`)  |
-| `ntfy.<domain>`          | ntfy (`localhost:10008`)       |
 | `kaneo.<domain>`         | Kaneo (`localhost:10010`); `/kaneo-uploads/` goes to its attachment storage (`localhost:10011`) |
 
 * **Routing is in git:** [`stacks/cloudflared/config.template.yml`](stacks/cloudflared/config.template.yml)
@@ -556,7 +540,7 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 1. Add the new domain to the same Cloudflare account and wait until it's
    *Active*. A brand-new registration can take a few hours before the TLD
    publishes it and Cloudflare issues its HTTPS certificate.
-2. Create the proxied CNAMEs (`immich`, `futo-notes`, `files`, `ntfy`, `kaneo`, ...) in the new zone
+2. Create the proxied CNAMEs (`immich`, `futo-notes`, `files`, `kaneo`, ...) in the new zone
    **before** anything looks the names up. Otherwise resolvers cache "not
    found" for up to 30 minutes.
 3. Set `HOMELAB_DOMAIN` in `.homelab.env` and run `./homelab up` (sync
@@ -626,7 +610,7 @@ journalctl --user -u homelab-backup   # what happened
 
 | In the backup | Contents | How it's copied |
 | ------------- | -------- | --------------- |
-| `futo-notes`, `n8n`, `ntfy`, `uptime-kuma`, `jellyfin` | their whole data folder (Jellyfin without cache and logs) | while running; SQLite databases with SQLite's backup function, then checked |
+| `futo-notes`, `n8n`, `uptime-kuma`, `jellyfin` | their whole data folder (Jellyfin without cache and logs) | while running; SQLite databases with SQLite's backup function, then checked |
 | `immich/database.sql.gz` | Immich's database: albums, people, users, settings | `pg_dump` while running |
 | `kaneo` | `database.sql.gz` (projects, tasks, accounts) and `files` (attachments) | `pg_dump`, then the files, while running |
 | `opencloud` | everyone's files, and the config needed to read them | OpenCloud stops for a few seconds |
@@ -642,8 +626,8 @@ journalctl --user -u homelab-backup   # what happened
 * **Space:** a file that didn't change since the day before is a hard link to
   that copy and takes no extra space. Don't edit files inside a backup: the
   other days may share them.
-* **If it fails,** the *Nightly backup* monitor in Uptime Kuma sends an alert,
-  also when no backup has finished for 26 hours. Old backups are only deleted
+* **If it fails,** the *Nightly backup* monitor in Uptime Kuma goes down, also
+  when no backup has finished for 26 hours. Old backups are only deleted
   after a night in which everything worked.
 * **Private:** the folder holds passwords and keys and only your user can open
   it. Files of some apps belong to a sub-UID; use `podman unshare` to look at

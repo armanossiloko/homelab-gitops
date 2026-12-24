@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 1. Creates the login, the ntfy notification and the monitors (provision.js).
+# 1. Creates the login and the monitors (provision.js).
 #    Until a login exists anyone who opens Uptime Kuma could claim it, so this
 #    runs on the first start. Anything that already exists is left alone.
 # 2. Installs the PC watcher (pc-watch/pc_watch.py) as the systemd user service
@@ -9,12 +9,6 @@ set -euo pipefail
 
 STACK_DIR=$(pwd)
 URL=http://localhost:10009
-NTFY_ENV=$STACK_DIR/../ntfy/.env
-[[ -f $NTFY_ENV ]] || { echo "alerts need the ntfy stack; run ./homelab up ntfy uptime-kuma" >&2; exit 1; }
-set -a
-# shellcheck disable=SC1090
-source "$NTFY_ENV"
-set +a
 
 for _ in $(seq 90); do
   curl -fsS --max-time 5 -o /dev/null "$URL/api/entry-page" 2>/dev/null && break
@@ -22,7 +16,7 @@ for _ in $(seq 90); do
 done
 
 # Values go through the environment so secrets aren't in the process list.
-podman exec -i -e UPTIME_KUMA_PASSWORD -e NTFY_PUBLISHER_PASSWORD -e HOMELAB_DOMAIN -e ROUTER_HOST \
+podman exec -i -e UPTIME_KUMA_PASSWORD -e HOMELAB_DOMAIN -e ROUTER_HOST \
   -e PC_WATCH_HOST -e PC_WATCH_T3_PORT -e PC_PUSH_TOKEN -e T3_PUSH_TOKEN -e BACKUP_PUSH_TOKEN \
   uptime-kuma node - <provision.js
 
@@ -46,7 +40,6 @@ After=network-online.target
 [Service]
 ExecStart=/usr/bin/python3 -I $STACK_DIR/pc-watch/pc_watch.py
 EnvironmentFile=$STACK_DIR/.env
-EnvironmentFile=$(readlink -f "$NTFY_ENV")
 StateDirectory=homelab-pc-watch
 Restart=always
 RestartSec=10

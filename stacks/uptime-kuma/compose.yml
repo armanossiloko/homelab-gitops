@@ -1,5 +1,5 @@
-# Uptime Kuma: checks the apps, the router, the internet connection and a PC,
-# and sends alerts through ntfy. https://github.com/louislam/uptime-kuma/wiki
+# Uptime Kuma: checks the apps, the router, the internet connection and a PC.
+# https://github.com/louislam/uptime-kuma/wiki
 # LAN only, like Jellyfin: not published through the Cloudflare tunnel.
 name: uptime-kuma
 

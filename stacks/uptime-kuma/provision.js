@@ -1,5 +1,5 @@
 // Sets up Uptime Kuma through its own socket API (it has no REST API for
-// this): login, ntfy notification, monitors. Run by post-up inside the
+// this): login and monitors. Run by post-up inside the
 // container. Monitors are matched by name and only created when missing, so
 // changes made in the web UI stay. To silence one, pause it: a deleted or
 // renamed monitor is created again on the next deploy.
@@ -53,14 +53,6 @@ const defaults = {
     ignoreTls: false, upsideDown: false, expiryNotification: false, domainExpiryNotification: false,
     kafkaProducerBrokers: [], kafkaProducerSaslOptions: { mechanism: "None" }, conditions: [], rabbitmqNodes: [],
 };
-const notification = {
-    name: "ntfy", type: "ntfy", isDefault: true, applyExisting: false,
-    ntfyserverurl: "http://localhost:10008", ntfytopic: "alerts",
-    ntfyAuthenticationMethod: "usernamePassword",
-    ntfyusername: "homelab", ntfypassword: env.NTFY_PUBLISHER_PASSWORD,
-    ntfyPriority: 3, ntfyPriorityDown: 4,
-};
-
 socket.on("connect", async () => {
     if (await call("needSetup")) {
         await must("setup", USER, env.UPTIME_KUMA_PASSWORD);
@@ -73,12 +65,12 @@ socket.on("connect", async () => {
         process.exit(0);
     }
     const [existing, notifications] = await lists;
-    const found = notifications.find((n) => n.name === notification.name);
-    const id = found ? found.id : (await must("addNotification", notification, null)).id;
+    // Alerts go to the notifications marked "default enabled" in the web UI.
+    const alerts = Object.fromEntries(notifications.filter((n) => n.isDefault).map((n) => [n.id, true]));
 
     const names = new Set(Object.values(existing).map((m) => m.name));
     for (const m of monitors.filter((m) => !names.has(m.name))) {
-        await must("add", { ...defaults, ...m, notificationIDList: { [id]: true } });
+        await must("add", { ...defaults, ...m, notificationIDList: alerts });
         console.log(`added monitor ${m.name}`);
     }
     process.exit(0);
