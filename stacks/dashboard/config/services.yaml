@@ -43,6 +43,14 @@
         container: opencloud
         siteMonitor: http://localhost:10007/status.php
 
+    - Kaneo:
+        icon: mdi-view-column-outline
+        href: https://kaneo.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Projects and kanban boards · kaneo.{{HOMEPAGE_VAR_DOMAIN}}
+        server: podman
+        container: kaneo
+        siteMonitor: http://localhost:10010/api/health
+
     - n8n:
         icon: n8n.svg
         href: http://{{HOMEPAGE_VAR_HOST}}:10006
@@ -106,6 +114,18 @@
         description: Valkey job queue
         server: podman
         container: immich_redis
+
+    - Kaneo database:
+        icon: postgres.svg
+        description: Projects, tasks and accounts
+        server: podman
+        container: kaneo_postgres
+
+    - Kaneo attachments:
+        icon: mdi-paperclip
+        description: File storage (Silo)
+        server: podman
+        container: kaneo_silo
 
     - n8n task runners:
         icon: mdi-code-braces

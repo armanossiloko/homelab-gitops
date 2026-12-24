@@ -31,6 +31,7 @@ const monitors = [
     http("FUTO Notes", "http://localhost:10003/health"),
     http("Immich", "http://localhost:10002/api/server/ping"),
     http("Jellyfin", "http://localhost:10001/health"),
+    http("Kaneo", "http://localhost:10010/api/health"),
     http("n8n", "http://localhost:10006/healthz/readiness"),
     http("OpenCloud", "http://localhost:10007/status.php"),
     http("Portainer", "https://localhost:10000/api/system/status", { ignoreTls: true }),

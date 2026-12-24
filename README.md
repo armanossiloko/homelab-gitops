@@ -4,7 +4,7 @@
 
 A GitOps homelab on **rootless Podman**: [Portainer](https://www.portainer.io/),
 [Immich](https://immich.app/), [Jellyfin](https://jellyfin.org/),
-[OpenCloud](https://opencloud.eu/) and [n8n](https://n8n.io/), all visible
+[OpenCloud](https://opencloud.eu/), [Kaneo](https://kaneo.app/) and [n8n](https://n8n.io/), all visible
 and controllable from **Podman Desktop**, plus a [dashboard](#dashboard) that
 links to every app and shows its health.
 
@@ -95,11 +95,14 @@ mounted at `/mnt/media` and bind-mounted at `/modulab`), not on the OS drive.
 | 10007     | OpenCloud | https://files.&lt;domain&gt; | `admin` / `./homelab secret opencloud` (random per machine; see [OpenCloud](#opencloud)) |
 | 10008     | ntfy      | https://ntfy.&lt;domain&gt; | `modulab` / `./homelab secret ntfy` (random per machine; see [Alerts](#alerts)) |
 | **10009** | Uptime Kuma | http://&lt;host&gt;:10009   | `modulab` / `./homelab secret uptime-kuma` (random per machine) |
+| 10010     | Kaneo     | https://kaneo.&lt;domain&gt; | `modulab@modulab.lan` / `./homelab secret kaneo` (random per machine; see [Kaneo](#kaneo)) |
+| 10011     | Kaneo attachments | (no page)          | used by Kaneo only                                      |
 | 631       | Printing  | http://&lt;host&gt;:631/printers/ | none; see [Printing](#printing)                  |
 
 **From the internet:** Immich (**https://immich.&lt;domain&gt;**),
 FUTO Notes (**https://futo-notes.&lt;domain&gt;**), OpenCloud
-(**https://files.&lt;domain&gt;**, the only way to reach it) and ntfy
+(**https://files.&lt;domain&gt;**, the only way to reach it), Kaneo
+(**https://kaneo.&lt;domain&gt;**, also the only way) and ntfy
 (**https://ntfy.&lt;domain&gt;**) are published
 through a Cloudflare Tunnel (see [Cloudflare Tunnel](#cloudflare-tunnel)).
 Jellyfin, n8n, Uptime Kuma, Portainer and the dashboard are LAN-only.
@@ -112,7 +115,7 @@ rather than `modulab` because the server is on the internet.
 
 **Port scheme:** every web UI gets the next free port from **10000** upwards,
 mapped onto the app's own internal port (e.g. `10001:8096`). When you add a
-stack, give it the next number (10010, ...), add a row here and a tile to
+stack, give it the next number (10012, ...), add a row here and a tile to
 the [dashboard](#dashboard). Only the
 host side changes, so app docs that mention the internal port still apply
 inside the container. Jellyfin's LAN auto-discovery (7359/udp) is not
@@ -143,13 +146,13 @@ Each tile shows:
   running (and healthy, if the image has a healthcheck), red when stopped or
   unhealthy. Click the dot to see the container's CPU, RAM and network.
 * an **HTTP check** with response time: Jellyfin `/health`, Immich
-  `/api/server/ping`, FUTO Notes `/health`, OpenCloud `/status.php`, n8n `/healthz/readiness` and
+  `/api/server/ping`, FUTO Notes `/health`, OpenCloud `/status.php`, Kaneo `/api/health`, n8n `/healthz/readiness` and
   Portainer `/api/system/status`.
   The *Cloudflare Tunnel* tile loads `https://immich.<domain>` from the
   internet side, so it fails if the tunnel or DNS is broken even while the
   container is running.
-* Immich's database, machine learning and cache containers, and n8n's task
-  runners, get status-only tiles under *Behind the scenes*.
+* Immich's database, machine learning and cache containers, Kaneo's database
+  and attachment storage, and n8n's task runners, get status-only tiles under *Behind the scenes*.
 
 Tiles are in [`stacks/dashboard/config/`](stacks/dashboard/config/)
 (`services.yaml`, `settings.yaml`). The header above them (uptime, local and UTC
@@ -238,6 +241,36 @@ the server URL is `https://files.<domain>`).
   (`opencloudeu/opencloud:9`, the stable channel). `./homelab update opencloud`
   pulls new 9.x releases. Read the release notes before moving to a new major
   version.
+
+## Kaneo
+
+**https://kaneo.&lt;domain&gt;** is [Kaneo](https://kaneo.app/docs/core), project
+management with kanban boards. A *workspace* holds the people and the projects;
+each project has a board, list, calendar and Gantt view, and tasks have
+assignees, labels, due dates, subtasks, comments and attachments.
+
+* **Log in** as `modulab@modulab.lan` with the password from
+  `./homelab secret kaneo`. It's random because the server is on the internet,
+  and applied on the first start only; change it later under *Settings*.
+* **Adding people:** create a workspace, invite them by email address under its
+  members, and send them the link Kaneo shows. They choose their own password.
+  Nobody can create an account without such a link
+  (`DISABLE_REGISTRATION`). An invitation can be limited to selected projects.
+* **No emails:** there is no mail server, so invitations and "forgot password"
+  aren't mailed. For alerts, each person can add an ntfy topic under
+  *Settings → Notifications*.
+* **Public only:** the port is bound to localhost, because logins only work on
+  the https URL.
+* **Everything stays on this machine:** projects and accounts in Postgres,
+  attachments (up to 10 MB each) in [Silo](https://silo.pgsty.com/), an
+  S3-compatible store that only Kaneo uses. Cloudflare passes the traffic on
+  and stores nothing. Browsers upload attachments straight to Silo through a
+  second tunnel rule on the same hostname; `stacks/kaneo/compose.yml` explains
+  how, including the certificate.
+* **Updates:** `./homelab update kaneo` pulls new 2.x releases. Postgres stays on
+  16, and Silo is pinned to one release.
+* **Data:** `~/homelab-data/kaneo` (`postgres`, `files`, `certs`; the last is
+  made again when missing).
 
 ## n8n
 
@@ -459,6 +492,7 @@ stacks/
   immich/               Immich server, ML, Valkey, Postgres (+ upstream hwaccel files)
   jellyfin/             Jellyfin with Intel iGPU passthrough
   futo-notes/           FUTO Notes sync server (encrypted blobs + SQLite)
+  kaneo/                Kaneo project boards, Postgres, Silo for attachments (kaneo.<domain>)
   n8n/                  n8n workflow automation + its Code-node task runners
   opencloud/            OpenCloud file storage and sharing (files.<domain>)
   ntfy/                 ntfy push notifications (ntfy.<domain>)
@@ -486,6 +520,7 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 | `futo-notes.<domain>`    | FUTO Notes (`localhost:10003`) |
 | `files.<domain>`         | OpenCloud (`localhost:10007`)  |
 | `ntfy.<domain>`          | ntfy (`localhost:10008`)       |
+| `kaneo.<domain>`         | Kaneo (`localhost:10010`); `/kaneo-uploads/` goes to its attachment storage (`localhost:10011`) |
 
 * **Routing is in git:** [`stacks/cloudflared/config.template.yml`](stacks/cloudflared/config.template.yml)
   (a locally managed tunnel). Before each deploy, the `pre-up` hook renders it
@@ -521,7 +556,7 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 1. Add the new domain to the same Cloudflare account and wait until it's
    *Active*. A brand-new registration can take a few hours before the TLD
    publishes it and Cloudflare issues its HTTPS certificate.
-2. Create the proxied CNAMEs (`immich`, `futo-notes`, `files`, `ntfy`, ...) in the new zone
+2. Create the proxied CNAMEs (`immich`, `futo-notes`, `files`, `ntfy`, `kaneo`, ...) in the new zone
    **before** anything looks the names up. Otherwise resolvers cache "not
    found" for up to 30 minutes.
 3. Set `HOMELAB_DOMAIN` in `.homelab.env` and run `./homelab up` (sync
@@ -529,8 +564,8 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
    add rules for them to `stacks/cloudflared/ingress.local.yml`.
 4. In Immich, set *Administration → Settings → Server → External Domain*.
 5. Repoint the Immich, FUTO Notes and OpenCloud apps on every device.
-   OpenCloud derives its URL from `HOMELAB_DOMAIN` (pre-up hook), but
-   existing shared links keep the old address.
+   OpenCloud and Kaneo derive their URL from `HOMELAB_DOMAIN` (pre-up hook),
+   but existing shared links keep the old address.
 
 **Uploading through the tunnel:** Cloudflare's free plan rejects uploads over
 **100 MB**, so long phone videos fail over the public URL. In the Immich phone
@@ -593,6 +628,7 @@ journalctl --user -u homelab-backup   # what happened
 | ------------- | -------- | --------------- |
 | `futo-notes`, `n8n`, `ntfy`, `uptime-kuma`, `jellyfin` | their whole data folder (Jellyfin without cache and logs) | while running; SQLite databases with SQLite's backup function, then checked |
 | `immich/database.sql.gz` | Immich's database: albums, people, users, settings | `pg_dump` while running |
+| `kaneo` | `database.sql.gz` (projects, tasks, accounts) and `files` (attachments) | `pg_dump`, then the files, while running |
 | `opencloud` | everyone's files, and the config needed to read them | OpenCloud stops for a few seconds |
 | `portainer` | Portainer's database | Portainer stops for a few seconds |
 | `settings` | `.homelab.env`, every stack's `.env`, extra tunnel rules | plain copy |
@@ -641,6 +677,19 @@ mkdir ~/homelab-data/immich/postgres
 zcat /modulab/backups/<date>/immich/database.sql.gz |
   podman exec -i immich_postgres psql -U postgres -d immich -q --single-transaction -v ON_ERROR_STOP=1
 ./homelab up immich                       # then delete postgres.old
+```
+
+Kaneo works the same way, plus its attachments. Restore both from the same day:
+
+```bash
+./homelab down kaneo
+podman unshare mv ~/homelab-data/kaneo/postgres ~/homelab-data/kaneo/postgres.old
+mkdir ~/homelab-data/kaneo/postgres
+podman unshare rsync -aHX --delete /modulab/backups/<date>/kaneo/files/ ~/homelab-data/kaneo/files/
+./homelab compose kaneo up -d database    # wait about 20 seconds
+zcat /modulab/backups/<date>/kaneo/database.sql.gz |
+  podman exec -i kaneo_postgres psql -U kaneo -d kaneo -q --single-transaction -v ON_ERROR_STOP=1
+./homelab up kaneo                        # then delete postgres.old
 ```
 
 On a new machine, clone the repo, copy the contents of `settings/` into it, put

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# 1. Writes KANEO_HOST (kaneo.<HOMELAB_DOMAIN>) and KANEO_URL into .env on every
+#    run. The hostname must match stacks/cloudflared/config.template.yml.
+# 2. Makes the certificate the attachment storage uses inside the stack (see
+#    compose.yml). Only Kaneo trusts it; visitors get Cloudflare's certificate.
+set -euo pipefail
+
+[[ -n ${HOMELAB_DOMAIN:-} ]] || { echo "HOMELAB_DOMAIN is not set; add it to .homelab.env" >&2; exit 1; }
+host="kaneo.$HOMELAB_DOMAIN"
+
+set_env() { # set_env <key> <value>
+  if grep -q "^$1=" .env 2>/dev/null; then
+    sed -i "s|^$1=.*|$1=$2|" .env
+  else
+    printf '%s=%s\n' "$1" "$2" >>.env
+  fi
+}
+set_env KANEO_HOST "$host"
+set_env KANEO_URL "https://$host"
+
+# New certificate if there is none, it's for another domain or it ends in 30 days.
+crt=$KANEO_CERTS/public.crt key=$KANEO_CERTS/private.key
+if [[ ! -f $key ]] || ! openssl x509 -in "$crt" -noout -checkend 2592000 >/dev/null 2>&1 ||
+  ! openssl x509 -in "$crt" -noout -checkhost "$host" 2>/dev/null | grep -q 'does match'; then
+  (umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -subj "/CN=$host" -addext "subjectAltName=DNS:$host" -keyout "$key" -out "$crt" 2>/dev/null)
+  chmod 644 "$crt"
+  echo "made the storage certificate"
+fi

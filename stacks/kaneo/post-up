@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# 1. Creates the attachment bucket and Kaneo's own login for it, which can only
+#    use that bucket.
+# 2. Creates the administrator on a fresh install. Until an account exists,
+#    anyone who opens Kaneo could claim it, so this runs on the first start.
+set -euo pipefail
+
+BUCKET=kaneo-uploads # keep in sync with compose.yml and the tunnel rule
+# Passwords go through the environment or stdin, not the process list.
+export MC_HOST_silo="https://silo-admin:$SILO_ROOT_PASSWORD@127.0.0.1"
+silo() { podman exec -i -e MC_HOST_silo kaneo_silo mcli --insecure --quiet "$@"; }
+
+for _ in $(seq 60); do
+  silo ls silo >/dev/null 2>&1 && break
+  sleep 1
+done
+silo mb --ignore-existing "silo/$BUCKET" >/dev/null
+silo admin policy create silo "$BUCKET" /dev/stdin >/dev/null <<JSON
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:GetBucketLocation", "s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::$BUCKET"] },
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": ["arn:aws:s3:::$BUCKET/*"] }
+  ]
+}
+JSON
+printf '%s\n%s\n' kaneo "$S3_SECRET_KEY" | silo admin user add silo >/dev/null
+silo admin user info silo kaneo | grep -q "$BUCKET" ||
+  silo admin policy attach silo "$BUCKET" --user kaneo >/dev/null
+
+URL=http://localhost:10010/api
+for _ in $(seq 90); do
+  curl -fsS --max-time 5 -o /dev/null "$URL/health" 2>/dev/null && break
+  sleep 2
+done
+status=$(curl -fsS --max-time 10 "$URL/instance/status") || { echo "Kaneo is not ready; re-run ./homelab up kaneo" >&2; exit 1; }
+grep -q '"hasUsers":false' <<<"$status" || exit 0
+
+printf '{"email":"%s","name":"modulab","password":"%s"}' "$KANEO_ADMIN_EMAIL" "$KANEO_ADMIN_PASSWORD" |
+  curl -fsS --max-time 30 -o /dev/null -X POST "$URL/auth/sign-up/email" \
+    -H "Origin: $KANEO_URL" -H 'Content-Type: application/json' -d @-
+echo "created Kaneo administrator $KANEO_ADMIN_EMAIL"

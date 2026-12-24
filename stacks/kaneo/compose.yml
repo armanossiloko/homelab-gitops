@@ -1,0 +1,99 @@
+# Kaneo: projects with kanban boards, for several people (roles, assignees,
+# due dates, comments). https://kaneo.app/docs/core/installation/docker-compose
+#
+# Published at https://kaneo.<HOMELAB_DOMAIN> through the Cloudflare tunnel.
+# Logins only work on that https URL, so the port is bound to localhost: there
+# is no http://<host>:10010 to use on the LAN.
+#
+# Everything is stored on this machine: Postgres holds the projects, Silo (a
+# maintained MinIO fork) the attachments. No mail server, no outside storage.
+#
+# Attachments: the browser uploads straight to the storage, with a link Kaneo
+# signs for S3_ENDPOINT, so browser and Kaneo must reach it under the same name.
+# That name is Kaneo's own:
+#   browser → tunnel → /kaneo-uploads/ on kaneo.<domain> → localhost:10011
+#   Kaneo   → kaneo.<domain>, which is the silo container on this network
+# The second path never leaves the machine; it uses the certificate the pre-up
+# hook makes. Kaneo releases after 2.53 can do this without the certificate
+# (S3_PRESIGNED_URL_ORIGIN).
+name: kaneo
+
+services:
+  kaneo:
+    container_name: kaneo
+    image: ghcr.io/usekaneo/kaneo:2
+    restart: always
+    ports:
+      - "127.0.0.1:10010:5173"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      # https://kaneo.<HOMELAB_DOMAIN>, written by the pre-up hook.
+      KANEO_CLIENT_URL: ${KANEO_URL:?run ./homelab up kaneo (the pre-up hook sets it)}
+      POSTGRES_HOST: database
+      POSTGRES_DB: kaneo
+      POSTGRES_USER: kaneo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in stacks/kaneo/.env}
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in stacks/kaneo/.env}
+      NOTIFICATION_SECRET_ENCRYPTION_KEY: ${NOTIFICATION_KEY:?set NOTIFICATION_KEY in stacks/kaneo/.env}
+      # On the internet: accounts only by invitation link.
+      DISABLE_REGISTRATION: "true"
+      DISABLE_GUEST_ACCESS: "true"
+      S3_ENDPOINT: ${KANEO_URL}
+      S3_BUCKET: kaneo-uploads # also in post-up and the tunnel rule
+      S3_ACCESS_KEY_ID: kaneo
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in stacks/kaneo/.env}
+      S3_FORCE_PATH_STYLE: "true"
+      NODE_EXTRA_CA_CERTS: /certs/public.crt
+    depends_on:
+      - database
+      - silo
+    healthcheck:
+      # Slow interval: the dashboard and Uptime Kuma poll /api/health themselves.
+      test: ["CMD", "wget", "-Y", "off", "-q", "--spider", "http://127.0.0.1:5173/api/health"]
+      interval: 5m
+      start_period: 1m
+    volumes:
+      - ${KANEO_CERTS}/public.crt:/certs/public.crt:ro
+
+  database:
+    container_name: kaneo_postgres
+    # A new major version needs a dump and restore, so this stays on 16.
+    image: docker.io/library/postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: kaneo
+      POSTGRES_USER: kaneo
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kaneo -d kaneo"]
+      interval: 5m
+      start_period: 30s
+    volumes:
+      - ${DB_DATA_LOCATION}:/var/lib/postgresql/data
+
+  silo:
+    container_name: kaneo_silo
+    # No major-version tag exists. Read the release notes before raising it:
+    # https://silo.pgsty.com/release/silo/
+    image: docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z
+    restart: always
+    command: server /data --address :443 --certs-dir /certs
+    ports:
+      - "127.0.0.1:10011:443"
+    environment:
+      MINIO_ROOT_USER: silo-admin
+      MINIO_ROOT_PASSWORD: ${SILO_ROOT_PASSWORD:?set SILO_ROOT_PASSWORD in stacks/kaneo/.env}
+      MINIO_BROWSER: "off" # no admin web page
+      MINIO_UPDATE: "off" # don't check for new versions online
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck", "--address", ":443", "--certs-dir", "/certs", "ready"]
+      interval: 5m
+      start_period: 30s
+    networks:
+      default:
+        aliases:
+          - ${KANEO_HOST:?run ./homelab up kaneo (the pre-up hook sets it)}
+    volumes:
+      - ${KANEO_FILES}:/data
+      - ${KANEO_CERTS}:/certs:ro

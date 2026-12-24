@@ -32,6 +32,18 @@ ingress:
   - hostname: ntfy.{{DOMAIN}}
     service: http://localhost:10008
 
+  # Kaneo has its own logins, and accounts only by invitation. Attachments are
+  # uploaded straight to its storage, under the same hostname, with links Kaneo
+  # signs; so this rule comes first. The storage uses a certificate made by
+  # stacks/kaneo/pre-up, which nothing outside that stack needs to check.
+  - hostname: kaneo.{{DOMAIN}}
+    path: ^/kaneo-uploads/
+    service: https://localhost:10011
+    originRequest:
+      noTLSVerify: true
+  - hostname: kaneo.{{DOMAIN}}
+    service: http://localhost:10010
+
   # {{LOCAL_RULES}}
 
   # Anything else that reaches the tunnel gets a 404.
