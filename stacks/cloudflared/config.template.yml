@@ -33,11 +33,11 @@ ingress:
   # stacks/kaneo/pre-up, which nothing outside that stack needs to check.
   - hostname: kaneo.{{DOMAIN}}
     path: ^/kaneo-uploads/
-    service: https://localhost:10011
+    service: https://localhost:10013
     originRequest:
       noTLSVerify: true
   - hostname: kaneo.{{DOMAIN}}
-    service: http://localhost:10010
+    service: http://localhost:10012
 
   # {{LOCAL_RULES}}
 

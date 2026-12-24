@@ -94,14 +94,15 @@ mounted at `/mnt/media` and bind-mounted at `/modulab`), not on the OS drive.
 | **10006** | n8n       | http://&lt;host&gt;:10006     | `modulab@modulab.lan` / `Modulab1` (see [n8n](#n8n)) |
 | 10007     | OpenCloud | https://files.&lt;domain&gt; | `admin` / `./homelab secret opencloud` (random per machine; see [OpenCloud](#opencloud)) |
 | **10009** | Uptime Kuma | http://&lt;host&gt;:10009   | `modulab` / `./homelab secret uptime-kuma` (random per machine) |
-| 10010     | Kaneo     | https://kaneo.&lt;domain&gt; | `modulab@modulab.lan` / `./homelab secret kaneo` (random per machine; see [Kaneo](#kaneo)) |
-| 10011     | Kaneo attachments | (no page)          | used by Kaneo only                                      |
+| **10010** | Kaneo     | http://&lt;host&gt;:10010     | `modulab@modulab.lan` / `./homelab secret kaneo` (random per machine; see [Kaneo](#kaneo)) |
+| 10011     | Kaneo uploads | (no page)              | used by Kaneo at home                                   |
+| 10012, 10013 | Kaneo's public copy, attachment storage | (localhost only) | used by the Cloudflare tunnel |
 | 631       | Printing  | http://&lt;host&gt;:631/printers/ | none; see [Printing](#printing)                  |
 
 **From the internet:** Immich (**https://immich.&lt;domain&gt;**),
 FUTO Notes (**https://futo-notes.&lt;domain&gt;**), OpenCloud
 (**https://files.&lt;domain&gt;**, the only way to reach it) and Kaneo
-(**https://kaneo.&lt;domain&gt;**, also the only way) are published
+(**https://kaneo.&lt;domain&gt;**) are published
 through a Cloudflare Tunnel (see [Cloudflare Tunnel](#cloudflare-tunnel)).
 Jellyfin, n8n, Uptime Kuma, Portainer and the dashboard are LAN-only.
 
@@ -113,7 +114,7 @@ rather than `modulab` because the server is on the internet.
 
 **Port scheme:** every web UI gets the next free port from **10000** upwards,
 mapped onto the app's own internal port (e.g. `10001:8096`). When you add a
-stack, give it the next number (10012, ...), add a row here and a tile to
+stack, give it the next number (10014, ...), add a row here and a tile to
 the [dashboard](#dashboard). Only the
 host side changes, so app docs that mention the internal port still apply
 inside the container. Jellyfin's LAN auto-discovery (7359/udp) is not
@@ -149,8 +150,9 @@ Each tile shows:
   The *Cloudflare Tunnel* tile loads `https://immich.<domain>` from the
   internet side, so it fails if the tunnel or DNS is broken even while the
   container is running.
-* Immich's database, machine learning and cache containers, Kaneo's database
-  and attachment storage, and n8n's task runners, get status-only tiles under *Behind the scenes*.
+* Immich's database, machine learning and cache containers, Kaneo's public
+  copy, live updates, database and attachment storage, and n8n's task runners,
+  get status-only tiles under *Behind the scenes*.
 
 Tiles are in [`stacks/dashboard/config/`](stacks/dashboard/config/)
 (`services.yaml`, `settings.yaml`). The header above them (uptime, local and UTC
@@ -242,7 +244,8 @@ the server URL is `https://files.<domain>`).
 
 ## Kaneo
 
-**https://kaneo.&lt;domain&gt;** is [Kaneo](https://kaneo.app/docs/core), project
+**http://&lt;host&gt;:10010** at home and **https://kaneo.&lt;domain&gt;** anywhere
+is [Kaneo](https://kaneo.app/docs/core), project
 management with kanban boards. A *workspace* holds the people and the projects;
 each project has a board, list, calendar and Gantt view, and tasks have
 assignees, labels, due dates, subtasks, comments and attachments.
@@ -256,14 +259,19 @@ assignees, labels, due dates, subtasks, comments and attachments.
   (`DISABLE_REGISTRATION`). An invitation can be limited to selected projects.
 * **No emails:** there is no mail server, so invitations and "forgot password"
   aren't mailed.
-* **Public only:** the port is bound to localhost, because logins only work on
-  the https URL.
+* **Two addresses, same data:** Kaneo puts a single address into its pages, so
+  two copies run, one for each. They share accounts, projects and attachments,
+  and changes show up live on both. You log in once per address. Invitation
+  links use the address you made them on: for people outside the house, invite
+  from `https://kaneo.<domain>`. The home address works without internet. It
+  uses this machine's LAN address, which the `pre-up` hook detects; if that
+  changes, run `./homelab up kaneo`.
 * **Everything stays on this machine:** projects and accounts in Postgres,
   attachments (up to 10 MB each) in [Silo](https://silo.pgsty.com/), an
   S3-compatible store that only Kaneo uses. Cloudflare passes the traffic on
-  and stores nothing. Browsers upload attachments straight to Silo through a
-  second tunnel rule on the same hostname; `stacks/kaneo/compose.yml` explains
-  how, including the certificate.
+  and stores nothing. Browsers upload attachments straight to Silo, on port
+  10011 at home and through a second tunnel rule on the same hostname from
+  outside; `stacks/kaneo/compose.yml` explains how.
 * **Updates:** `./homelab update kaneo` pulls new 2.x releases. Postgres stays on
   16, and Silo is pinned to one release.
 * **Data:** `~/homelab-data/kaneo` (`postgres`, `files`, `certs`; the last is
@@ -478,7 +486,7 @@ stacks/
   immich/               Immich server, ML, Valkey, Postgres (+ upstream hwaccel files)
   jellyfin/             Jellyfin with Intel iGPU passthrough
   futo-notes/           FUTO Notes sync server (encrypted blobs + SQLite)
-  kaneo/                Kaneo project boards, Postgres, Silo for attachments (kaneo.<domain>)
+  kaneo/                Kaneo project boards (LAN and kaneo.<domain>), Postgres, Silo for attachments
   n8n/                  n8n workflow automation + its Code-node task runners
   opencloud/            OpenCloud file storage and sharing (files.<domain>)
   uptime-kuma/          Uptime Kuma checks; pc-watch/ watches a Windows PC
@@ -504,7 +512,7 @@ Cloudflare provides HTTPS. The domain is one setting, `HOMELAB_DOMAIN` in
 | `immich.<domain>`        | Immich (`localhost:10002`)     |
 | `futo-notes.<domain>`    | FUTO Notes (`localhost:10003`) |
 | `files.<domain>`         | OpenCloud (`localhost:10007`)  |
-| `kaneo.<domain>`         | Kaneo (`localhost:10010`); `/kaneo-uploads/` goes to its attachment storage (`localhost:10011`) |
+| `kaneo.<domain>`         | Kaneo's public copy (`localhost:10012`); `/kaneo-uploads/` goes to its attachment storage (`localhost:10013`) |
 
 * **Routing is in git:** [`stacks/cloudflared/config.template.yml`](stacks/cloudflared/config.template.yml)
   (a locally managed tunnel). Before each deploy, the `pre-up` hook renders it

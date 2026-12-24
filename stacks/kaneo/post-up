@@ -30,7 +30,7 @@ printf '%s\n%s\n' kaneo "$S3_SECRET_KEY" | silo admin user add silo >/dev/null
 silo admin user info silo kaneo | grep -q "$BUCKET" ||
   silo admin policy attach silo "$BUCKET" --user kaneo >/dev/null
 
-URL=http://localhost:10010/api
+URL=http://localhost:10012/api
 for _ in $(seq 90); do
   curl -fsS --max-time 5 -o /dev/null "$URL/health" 2>/dev/null && break
   sleep 2

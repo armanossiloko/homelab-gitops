@@ -777,7 +777,7 @@ print_urls() {
   [[ -f $STACKS_DIR/opencloud/compose.yml ]] && echo "  OpenCloud  https://files.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}  (user: admin, password: ./homelab secret opencloud)"
   [[ -f $STACKS_DIR/n8n/compose.yml ]]       && echo "  n8n        http://$host:10006   (modulab@modulab.lan / Modulab1)"
   [[ -f $STACKS_DIR/uptime-kuma/compose.yml ]] && echo "  Uptime Kuma http://$host:10009  (user: modulab, password: ./homelab secret uptime-kuma)"
-  [[ -f $STACKS_DIR/kaneo/compose.yml ]]     && echo "  Kaneo      https://kaneo.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}  (user: modulab@modulab.lan, password: ./homelab secret kaneo)"
+  [[ -f $STACKS_DIR/kaneo/compose.yml ]]     && echo "  Kaneo      http://$host:10010   (also https://kaneo.${HOMELAB_DOMAIN:-<HOMELAB_DOMAIN unset>}; user: modulab@modulab.lan, password: ./homelab secret kaneo)"
   echo "  Podman Desktop: Containers tab (rootless Podman engine)"
 }
 

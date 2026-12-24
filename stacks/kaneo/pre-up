@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# 1. Writes KANEO_HOST (kaneo.<HOMELAB_DOMAIN>) and KANEO_URL into .env on every
-#    run. The hostname must match stacks/cloudflared/config.template.yml.
+# 1. Writes Kaneo's two addresses into .env on every run: kaneo.<HOMELAB_DOMAIN>
+#    (must match stacks/cloudflared/config.template.yml) and this machine's LAN
+#    address. If the LAN address changes, run `./homelab up kaneo`.
 # 2. Makes the certificate the attachment storage uses inside the stack (see
 #    compose.yml). Only Kaneo trusts it; visitors get Cloudflare's certificate.
 set -euo pipefail
 
 [[ -n ${HOMELAB_DOMAIN:-} ]] || { echo "HOMELAB_DOMAIN is not set; add it to .homelab.env" >&2; exit 1; }
+[[ -n ${HOMELAB_HOST:-} ]] || { echo "could not detect this machine's LAN address; set HOMELAB_HOST in .homelab.env" >&2; exit 1; }
 host="kaneo.$HOMELAB_DOMAIN"
 
 set_env() { # set_env <key> <value>
@@ -17,6 +19,8 @@ set_env() { # set_env <key> <value>
 }
 set_env KANEO_HOST "$host"
 set_env KANEO_URL "https://$host"
+set_env KANEO_LAN_URL "http://$HOMELAB_HOST:10010" # ports as in compose.yml
+set_env KANEO_LAN_UPLOADS "http://$HOMELAB_HOST:10011"
 
 # New certificate if there is none, it's for another domain or it ends in 30 days.
 crt=$KANEO_CERTS/public.crt key=$KANEO_CERTS/private.key

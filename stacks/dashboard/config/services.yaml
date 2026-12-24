@@ -45,10 +45,10 @@
 
     - Kaneo:
         icon: mdi-view-column-outline
-        href: https://kaneo.{{HOMEPAGE_VAR_DOMAIN}}
+        href: http://{{HOMEPAGE_VAR_HOST}}:10010
         description: Projects and kanban boards · kaneo.{{HOMEPAGE_VAR_DOMAIN}}
         server: podman
-        container: kaneo
+        container: kaneo_lan
         siteMonitor: http://localhost:10010/api/health
 
     - n8n:
@@ -106,6 +106,19 @@
         description: Valkey job queue
         server: podman
         container: immich_redis
+
+    - Kaneo public copy:
+        icon: mdi-view-column-outline
+        description: Serves kaneo.{{HOMEPAGE_VAR_DOMAIN}}
+        server: podman
+        container: kaneo
+        siteMonitor: http://localhost:10012/api/health
+
+    - Kaneo live updates:
+        icon: mdi-sync
+        description: Valkey, between the LAN and public copies
+        server: podman
+        container: kaneo_valkey
 
     - Kaneo database:
         icon: postgres.svg
